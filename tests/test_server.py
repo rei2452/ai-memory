@@ -367,6 +367,16 @@ async def test_save_without_git_reports_missing_history(
     assert "git が見つかりません" in result
 
 
+@pytest.mark.anyio
+async def test_overwrite_without_git_reports_the_kept_copy(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _call(client, "memory_save", WASHER)
+    monkeypatch.setenv("PATH", "")
+    result = await _call(client, "memory_save", {**WASHER, "summary": "AB-9999"})
+    assert "_archive/possession/washing-machine.md に写しを残しました" in result
+
+
 def test_instructions_say_save_may_refuse_secrets() -> None:
     assert "秘密情報らしき文字列が含まれている" in INSTRUCTIONS
     assert "値そのものを利用者に言い直さない" in INSTRUCTIONS

@@ -8,6 +8,7 @@ import math
 import operator
 import os
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -65,7 +66,9 @@ _LOCK_BUSY_ERRNOS = frozenset(
 )
 _RETRY_DELAYS = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5)  # 秒。ほかのアプリが一瞬ファイルを開いていたとき
 _OPERATION_LABELS = {"save": "保存", "delete": "削除",
-                     "before-restore": "手での変更（元に戻す前に記録）"}
+                     "before-restore": "手での変更（元に戻す前に記録）",
+                     "before-delete": "手での変更（削除の前に記録）",
+                     "before-save": "手での変更（上書きの前に記録）"}
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
@@ -94,10 +97,12 @@ class SavedMemory(Memory):
     """保存・元に戻すの結果。履歴を残せなかったときは history_error に理由が入る。
 
     unchanged は、元に戻すで指定した版が今の内容と同じだったため、何もしなかったこと。
+    kept_copy は、上書き前の中身を履歴に残せず、代わりに残した写しの場所（相対パス）。
     """
 
     history_error: str | None = None
     unchanged: bool = False
+    kept_copy: str | None = None
 
 
 @dataclass
@@ -460,6 +465,8 @@ class MemoryStore:
         秘密情報らしき文字列（secrets.find_secrets）があれば、何も書かずに断る。
         保存先に読めない手書きのファイル（形式が壊れている、名前の大文字小文字が違うなど）が
         あれば、上書きせずに断る（中身が空なら上書きする）。
+        手書きの中身がまだ履歴にないときは、先に履歴へ残す。git が使えないなどで、履歴に
+        残っていると確かめられないときは、_archive/ に写しを残してから上書きする。
         links はほかの記憶の id か URL（http/https）のリスト。None なら今のつながりを残し、
         空のリストならつながりを消す（概要の更新のたびに、つながりを渡し直さなくてよいように）。
         """
@@ -476,8 +483,12 @@ class MemoryStore:
         )
         with self._lock.hold():
             ready = self._prepare_history()
-            mem = self._save(title, category, summary, body, tags, memory_id, today, links)
-            return SavedMemory(**vars(mem), history_error=self._record(ready, f"save {mem.id}"))
+            mem, copy = self._save(
+                title, category, summary, body, tags, memory_id, today, links,
+                has_history=ready is None,
+            )
+            error = self._record(ready, f"save {mem.id}")
+            return SavedMemory(**vars(mem), history_error=error, kept_copy=copy)
 
     def _save(
         self,
@@ -489,7 +500,10 @@ class MemoryStore:
         memory_id: str | None,
         today: date | None,
         links: list[str] | None = None,
-    ) -> Memory:
+        *,
+        has_history: bool,
+    ) -> tuple[Memory, str | None]:
+        """記憶を書き、その記憶と、上書き前の写しを残したときはその場所を返す。"""
         # title・summary・body の UTF-8 と秘密情報は、呼び出し元の save がロックの前に調べている
         clean_tags = _clean_tags(tags)
         _check_encodable(tags=clean_tags)
@@ -504,6 +518,8 @@ class MemoryStore:
         self._check_links(None, links)
 
         reserved = False
+        overwrites = False  # 中身のあるファイルを上書きするか
+        copy: str | None = None
         inherited: list[str] | None = None  # links を省いたときに、今のファイルから引き継ぐつながり
         if memory_id is None:
             _check_category(category)
@@ -521,6 +537,7 @@ class MemoryStore:
             if path.exists():
                 old = self._load_for_overwrite(path, memory_id)
                 if old is not None:
+                    overwrites = True
                     created = old.created or day
                     if links is None:
                         inherited = old.links
@@ -540,13 +557,20 @@ class MemoryStore:
                 updated=day,
                 links=clean_links,
             )
-            self._atomic_write(self._path_of(memory_id), self._render(mem))
+            text = self._render(mem)
+            if (
+                overwrites
+                and (not has_history or self._record_hand_edit(memory_id, "save") is not None)
+                and self._read_text_or_none(self._path_of(memory_id)) != text
+            ):
+                copy = self._copy_to_archive(memory_id)
+            self._atomic_write(self._path_of(memory_id), text)
         except BaseException:
             if reserved:
                 self._path_of(memory_id).unlink(missing_ok=True)  # 確保した空ファイルを残さない
             raise
         self.rebuild_index()
-        return mem
+        return mem, copy
 
     def _load_for_overwrite(self, path: Path, memory_id: str) -> Memory | None:
         """上書きする前に、今のファイルを読む。読めない手書きの中身は消さずに断る。
@@ -847,6 +871,9 @@ class MemoryStore:
         """記憶を _archive/ に移し、移動先の相対パスを返す。"""
         with self._lock.hold():
             ready = self._prepare_history()
+            if ready is None and self._path_of(memory_id).exists():
+                # 残せなくても、中身は _archive/ に移るので消えない
+                self._record_hand_edit(memory_id, "delete")
             path = self._delete(memory_id)
             return Archived(path, self._record(ready, f"delete {memory_id}"))
 
@@ -854,6 +881,28 @@ class MemoryStore:
         path = self._path_of(memory_id)
         if not path.exists():
             raise MemoryStoreError(f"記憶が見つかりません: {memory_id}")
+        dest = self._archive_path(memory_id)
+        _retry_on_permission_error(lambda: os.replace(path, dest))
+        self.rebuild_index()
+        return dest.relative_to(self.root).as_posix()
+
+    def _copy_to_archive(self, memory_id: str) -> str:
+        """今のファイルの写しを _archive/ に残し、その相対パスを返す。残せなければ断る。"""
+        try:
+            dest = self._archive_path(memory_id)
+            tmp = dest.with_name(f".tmp-{dest.name}")  # 途中で失敗した写しを、正しい写しに見せない
+            try:
+                _retry_on_permission_error(lambda: shutil.copyfile(self._path_of(memory_id), tmp))
+                _retry_on_permission_error(lambda: os.replace(tmp, dest))
+            finally:
+                tmp.unlink(missing_ok=True)
+        except OSError as e:
+            raise MemoryStoreError(
+                f"今の中身の写しを残せなかったので、上書きしませんでした: {e}") from e
+        return dest.relative_to(self.root).as_posix()
+
+    def _archive_path(self, memory_id: str) -> Path:
+        """_archive/ の中の、まだ使われていない保存先を返す。"""
         category, name = self._validate_id(memory_id)
         dest_dir = self.root / ARCHIVE_DIR / category
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -862,9 +911,7 @@ class MemoryStore:
         while dest.exists():
             dest = dest_dir / f"{name}-{n}.md"
             n += 1
-        _retry_on_permission_error(lambda: os.replace(path, dest))
-        self.rebuild_index()
-        return dest.relative_to(self.root).as_posix()
+        return dest
 
     # ---- 履歴 ----
     def _prepare_history(self) -> str | None:
@@ -892,6 +939,15 @@ class MemoryStore:
             return f"履歴を残せなかった: {e}"
         except OSError as e:
             return f"履歴を残せなかった: {type(e).__name__}"
+        return None
+
+    def _record_hand_edit(self, memory_id: str, operation: str) -> str | None:
+        """最後の履歴の後に手で書いた中身を、操作の前に履歴へ残す。残せないときは理由を返す。"""
+        try:
+            if self._history.has_changes(self._rel_path(memory_id)):
+                self._history.commit(f"before-{operation} {memory_id}")
+        except (HistoryError, OSError) as e:
+            return str(e)
         return None
 
     def _rel_path(self, memory_id: str) -> str:
@@ -962,14 +1018,11 @@ class MemoryStore:
             path = self._path_of(memory_id)
             if path.exists() and self._read_text_or_none(path) == text:
                 return SavedMemory(**vars(mem), unchanged=True)
-            # 最後の履歴の後に手で書いた中身は、戻すと消えて取り返せない。先に履歴へ残す。
-            # 残せないときは、戻さずに断る
-            try:
-                if self._history.has_changes(rel):
-                    self._history.commit(f"before-restore {memory_id}")
-            except (HistoryError, OSError) as e:
+            # 最後の履歴の後に手で書いた中身は、戻すと消えて取り返せない。残せないときは断る
+            reason = self._record_hand_edit(memory_id, "restore")
+            if reason is not None:
                 raise MemoryStoreError(
-                    f"今の中身を履歴に残せなかったので、戻しませんでした: {e}") from e
+                    f"今の中身を履歴に残せなかったので、戻しませんでした: {reason}")
             self._atomic_write(self._path_of(memory_id), text)
             self.rebuild_index()
             error = self._record(None, f"restore {memory_id} v{version}")

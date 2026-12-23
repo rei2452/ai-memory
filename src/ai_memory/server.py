@@ -188,7 +188,10 @@ def build_server(memory_dir: Path | str, embedder: Embedder | None = None) -> MC
             )
         except MemoryStoreError as e:
             raise ToolError(str(e)) from e
-        return _with_history_note(f"保存しました: {mem.id}", mem.history_error)
+        message = f"保存しました: {mem.id}"
+        if mem.kept_copy is not None:
+            message += f"\n（上書き前の中身を履歴に残せず、{mem.kept_copy} に写しを残しました）"
+        return _with_history_note(message, mem.history_error)
 
     @server.tool()
     def memory_delete(id: str) -> str:

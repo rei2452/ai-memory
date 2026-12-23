@@ -347,3 +347,142 @@ def test_restore_after_hand_delete_records_it(store: MemoryStore) -> None:
     assert store.read("knowledge/a").summary == "最初"
     entries = store.history("knowledge/a")
     assert entries[1].operation == "手での変更（元に戻す前に記録）" and not entries[1].exists
+
+
+def _edit_by_hand(store: MemoryStore, old: str, new: str) -> str:
+    """メモ帳などで knowledge/a を書き換えたことにする（まだ履歴に入っていない）。"""
+    path = store.root / "knowledge" / "a.md"
+    hand = path.read_text(encoding="utf-8").replace(old, new)
+    path.write_text(hand, encoding="utf-8", newline="\n")
+    return hand
+
+
+def test_save_keeps_hand_edit_in_history(store: MemoryStore) -> None:
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    _edit_by_hand(store, "最初", "手で直した")
+    saved = store.save(title="t", category="knowledge", summary="AI", memory_id="knowledge/a")
+    assert saved.history_error is None
+    entries = store.history("knowledge/a")
+    assert [e.operation for e in entries] == ["保存", "手での変更（上書きの前に記録）", "保存"]
+    store.restore("knowledge/a", 2)
+    assert store.read("knowledge/a").summary == "手で直した"
+
+
+def test_save_without_hand_edit_adds_no_extra_version(store: MemoryStore) -> None:
+    _save(store, "a")
+    _save(store, "b")
+    assert [e.operation for e in store.history(MID)] == ["保存", "保存"]
+
+
+@pytest.mark.parametrize("failure", ["no git", "prepare", "commit", "ignored"])
+def test_save_keeps_a_copy_when_history_is_unavailable(
+    store: MemoryStore, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """手書きの中身を履歴に残せないときも、_archive に写しを残してから上書きする。"""
+    from ai_memory.history import HistoryError
+
+    ignored = failure == "ignored"
+    if ignored:  # 利用者が履歴から外した記憶
+        store.save(title="t", category="knowledge", summary="x", memory_id="knowledge/x")
+        with (store.root / ".gitignore").open("a", encoding="utf-8") as f:
+            f.write("a.md\n")
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    hand = _edit_by_hand(store, "最初", "手で直した")
+
+    def broken(*_: object) -> None:
+        raise HistoryError("失敗")
+
+    if failure == "no git":
+        monkeypatch.setenv("PATH", "")
+    elif not ignored:
+        name = "ensure_repo" if failure == "prepare" else "commit"
+        monkeypatch.setattr(store._history, name, broken)  # noqa: SLF001
+    saved = store.save(title="t", category="knowledge", summary="AI", memory_id="knowledge/a")
+    assert saved.kept_copy == "_archive/knowledge/a.md"
+    assert (store.root / saved.kept_copy).read_text(encoding="utf-8") == hand
+    assert store.read("knowledge/a").summary == "AI"
+    # 中身が変わらない保存と、新しい記憶では、写しを増やさない
+    for name in ("a", "b"):
+        again = store.save(
+            title="t", category="knowledge", summary="AI", memory_id=f"knowledge/{name}")
+        assert again.kept_copy is None
+
+
+def test_save_refuses_when_no_copy_can_be_kept(
+    store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    hand = _edit_by_hand(store, "最初", "手で直した")
+    (store.root / "_archive").write_text("", encoding="utf-8")  # フォルダを作れない
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(MemoryStoreError, match="上書きしませんでした"):
+        store.save(title="t", category="knowledge", summary="AI", memory_id="knowledge/a")
+    assert (store.root / "knowledge" / "a.md").read_text(encoding="utf-8") == hand
+
+
+def test_half_written_copy_is_not_left(
+    store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+
+    def disk_full(_: Path, dest: Path) -> None:
+        dest.write_text("途中", encoding="utf-8")
+        raise OSError("disk full")
+
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr("ai_memory.store.shutil.copyfile", disk_full)
+    with pytest.raises(MemoryStoreError, match="上書きしませんでした"):
+        store.save(title="t", category="knowledge", summary="AI", memory_id="knowledge/a")
+    assert [p for p in (store.root / "_archive").rglob("*") if p.is_file()] == []
+
+
+def test_delete_keeps_hand_edit_in_history(store: MemoryStore) -> None:
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    _edit_by_hand(store, "最初", "手で直した")
+    store.delete("knowledge/a")
+    entries = store.history("knowledge/a")
+    assert [e.operation for e in entries] == ["削除", "手での変更（削除の前に記録）", "保存"]
+    store.restore("knowledge/a", 2)
+    assert store.read("knowledge/a").summary == "手で直した"
+
+
+def test_history_works_when_old_gitignore_cannot_be_fixed(store: MemoryStore) -> None:
+    """前の版の .gitignore が読み取り専用で直せなくても、履歴は残せる。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    ignore = store.root / ".gitignore"
+    ignore.write_text("index.md\n", encoding="utf-8")
+    ignore.chmod(0o444)
+    try:
+        _edit_by_hand(store, "最初", "手で直した")
+        saved = store.save(title="t", category="knowledge", summary="AI", memory_id="knowledge/a")
+        assert (saved.history_error, saved.kept_copy) == (None, None)
+        assert store.history("knowledge/a")[1].operation == "手での変更（上書きの前に記録）"
+        assert not (store.root / ".tmp-gitignore").exists()
+    finally:
+        ignore.chmod(0o666)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("old_folder", [False, True])
+def test_memory_named_index_is_in_history(
+    store: MemoryStore, old_folder: bool, newline: str
+) -> None:
+    """名前が index の記憶は、概要の index.md と同じファイル名でも履歴に入る。"""
+    ignore = store.root / ".gitignore"
+    if old_folder:  # 前の版が作り、利用者が 1 行足した .gitignore
+        _save(store, "a")
+        ignore.write_text(
+            ".lock\n.vectors.json\nindex.md\n.tmp-*\nmy-index.md\n",
+            encoding="utf-8", newline=newline,
+        )
+    for summary in ("最初", "二番目"):
+        store.save(title="t", category="knowledge", summary=summary, memory_id="knowledge/index")
+    store.restore("knowledge/index", 1)
+    assert store.read("knowledge/index").summary == "最初"
+    tracked = _git(store.root, "ls-files").splitlines()
+    assert "knowledge/index.md" in tracked
+    assert "index.md" not in tracked
+    assert (store.root / "index.md").exists()
+    if old_folder:
+        assert ignore.read_bytes().decode().split(newline) == [
+            ".lock", ".vectors.json", "/index.md", ".tmp-*", "my-index.md", ""]

@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import re
 import shutil
 import subprocess  # noqa: S404 git コマンドを決まった引数で呼ぶだけ
 import sys
@@ -15,8 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # 履歴に入れないもの。.lock はロック用、.vectors.json は作り直せる埋め込み、
-# index.md は記憶から毎回作り直す概要、.tmp-* は書き込み途中の一時ファイル
-GITIGNORE = ".lock\n.vectors.json\nindex.md\n.tmp-*\n"
+# /index.md は記憶から毎回作り直す概要、.tmp-* は書き込み途中の一時ファイル。
+# index.md に / を付けないと、名前が index の記憶（knowledge/index.md など）まで外れてしまう
+GITIGNORE = ".lock\n.vectors.json\n/index.md\n.tmp-*\n"
 INIT_MESSAGE = "init"
 # 1 回の操作（保存・削除・元に戻す・一覧）で git にかけてよい時間の合計（秒）。git はふつう
 # 1 回 0.1 秒前後。git が固まっても、ロックを待つほかのプロセス（store.LOCK_TIMEOUT = 30 秒）が
@@ -124,6 +127,7 @@ class History:
         """記憶フォルダに git がなければ作り、今の中身を最初のコミットにする。"""
         if (self.root / ".git").exists():
             self._remove_stale_index_lock()
+            self._fix_old_gitignore()
             if self._run("rev-parse", "--verify", "-q", "HEAD", check=False).returncode == 0:
                 return
             # init の後、最初のコミットの前に止まっていた。最初のコミットからやり直す
@@ -135,6 +139,23 @@ class History:
         if not gitignore.exists():
             gitignore.write_text(GITIGNORE, encoding="utf-8", newline="\n")
         self._commit_all(INIT_MESSAGE)
+
+    def _fix_old_gitignore(self) -> None:
+        """前の版が作った .gitignore の index.md の行を /index.md に直す。ほかの行は変えない。
+
+        読み取り専用などで直せなくても、履歴は使えるので続ける（次の操作でまた試す）。
+        """
+        path = self.root / ".gitignore"
+        tmp = self.root / ".tmp-gitignore"
+        with contextlib.suppress(OSError):
+            old = path.read_bytes()
+            new = re.sub(rb"(?m)^index\.md(?=\r?$)", b"/index.md", old)
+            if new != old:
+                try:
+                    tmp.write_bytes(new)
+                    os.replace(tmp, path)
+                finally:
+                    tmp.unlink(missing_ok=True)
 
     def _remove_stale_index_lock(self) -> None:
         """前回 git が途中で止まって残した index.lock を消す。
@@ -179,9 +200,16 @@ class History:
         return commits
 
     def has_changes(self, rel_path: str) -> bool:
-        """rel_path に、まだ履歴に入っていない変更（手で書いた中身など）があるか。"""
+        """rel_path に、まだ履歴に入っていない変更（手で書いた中身など）があるか。
+
+        .gitignore で外れていて、コミットしても履歴に入らないときは HistoryError。
+        """
         self.ensure_repo()
-        out = self._run("status", "--porcelain", "--untracked-files=all", "--", rel_path).stdout
+        out = self._run(
+            "status", "--porcelain", "--untracked-files=all", "--ignored", "--", rel_path
+        ).stdout
+        if out.startswith(b"!!"):
+            raise HistoryError(".gitignore の設定で履歴から外れています")
         return bool(out.strip())
 
     def show(self, sha: str, rel_path: str) -> bytes:
