@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-memory のしくみ</title>
+<style>
+  :root {
+    --ink:#1f2328; --sub:#59636e; --line:#d8dee4; --bg:#ffffff; --bg2:#f6f8fa;
+    --flow:#0969da; --flow-bg:#ddf4ff; --file:#1a7f37; --file-bg:#dafbe1; --warn:#9a6700; --warn-bg:#fff8c5;
+    --radius:12px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+  body { margin:0; color:var(--ink); background:var(--bg2); font-family:"Yu Gothic UI","Meiryo",sans-serif; font-size:16px; line-height:1.85; }
+  a { color: var(--flow); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: Consolas,"MS Gothic",monospace; font-size: .9em; background: var(--bg2); border:1px solid var(--line); padding: 0 6px; border-radius: 6px; }
+
+  /* レイアウト：左に目次、右に本文 */
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+  nav { position: sticky; top: 24px; align-self: start; }
+  nav .label { font-size: 13px; color: var(--sub); margin: 0 0 8px 12px; }
+  nav ol { list-style: none; margin: 0; padding: 0; counter-reset: n; }
+  nav li a { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: 8px; color: var(--ink); font-size: 14px; line-height: 1.5; }
+  nav li a::before { counter-increment: n; content: counter(n); color: var(--sub); font-size: 12px; min-width: 14px; }
+  nav li a:hover { background: #eaeef2; text-decoration: none; }
+  nav li a.active { background: var(--flow-bg); color: var(--flow); font-weight: 600; }
+  nav li a.active::before { color: var(--flow); }
+
+  main { min-width: 0; }
+  section { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 32px 36px; margin-bottom: 24px; }
+  h1 { font-size: 30px; line-height: 1.4; margin: 0 0 8px; }
+  h2 { font-size: 22px; line-height: 1.5; margin: 0 0 6px; }
+  h3 { font-size: 17px; margin: 28px 0 10px; }
+  .kicker { font-size: 13px; color: var(--sub); margin: 0 0 4px; }
+  .lead { color: var(--sub); margin: 0 0 20px; }
+  p { margin: 10px 0; }
+
+  /* 冒頭の 3 つの要点 */
+  .points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 24px; }
+  .point { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; background: var(--bg); }
+  .point b { display: block; font-size: 16px; margin-bottom: 4px; }
+  .point span { color: var(--sub); font-size: 14px; line-height: 1.7; display: block; }
+  .point .num { display:inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--flow-bg); color: var(--flow); font-weight: 700; font-size: 14px; align-items: center; justify-content: center; margin-bottom: 8px; }
+
+  /* 図 */
+  figure { margin: 20px 0 8px; }
+  figure .canvas { border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: var(--bg); }
+  figcaption { color: var(--sub); font-size: 13px; margin-top: 8px; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { font-family:"Yu Gothic UI","Meiryo",sans-serif; fill: var(--ink); }
+
+  /* 手順（縦のステップ） */
+  .steps { list-style: none; margin: 20px 0 0; padding: 0; position: relative; }
+  .steps li { position: relative; padding: 0 0 22px 56px; }
+  .steps li::before { content: ""; position: absolute; left: 17px; top: 36px; bottom: 0; width: 2px; background: var(--line); }
+  .steps li:last-child::before { display: none; }
+  .steps .n { position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--flow); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .steps .who { display: inline-block; font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 999px; padding: 0 10px; margin-bottom: 4px; line-height: 1.8; }
+  .steps .title { font-weight: 600; display: block; }
+  .steps .desc { color: var(--sub); font-size: 15px; display: block; }
+  .say { display: block; margin-top: 6px; padding: 8px 12px; border-radius: 8px; background: var(--bg2); font-size: 15px; }
+
+  /* カード */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 16px 0; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; background: var(--bg); }
+  .card .head { font-weight: 600; margin-bottom: 4px; }
+  .card .body { color: var(--sub); font-size: 14px; line-height: 1.75; }
+  .card.file { border-color: #aceebb; background: #f6fff8; }
+  .tag { display: inline-block; font-family: Consolas,monospace; font-size: 13px; color: var(--flow); background: var(--flow-bg); border-radius: 6px; padding: 0 8px; margin-bottom: 6px; }
+  .tag.file { color: var(--file); background: var(--file-bg); }
+
+  /* 心配と対策 */
+  .qa { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 16px 0; }
+  .qa .row { display: grid; grid-template-columns: 1fr 1.4fr; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .qa .q { padding: 12px 16px; background: var(--bg2); font-weight: 600; font-size: 15px; }
+  .qa .a { padding: 12px 16px; font-size: 15px; }
+
+  .note { border: 1px solid #eed888; background: var(--warn-bg); border-radius: 10px; padding: 12px 16px; margin: 16px 0; font-size: 15px; }
+  .note b { color: var(--warn); }
+
+  /* くわしく（たたむ） */
+  details { border: 1px solid var(--line); border-radius: 10px; margin: 16px 0; background: var(--bg); }
+  details summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 15px; list-style: none; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: "＋"; color: var(--flow); margin-right: 8px; }
+  details[open] summary::before { content: "－"; }
+  details .inner { padding: 0 16px 16px; }
+  pre { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 13.5px; line-height: 1.65; margin: 8px 0; }
+  pre code { background: none; border: 0; padding: 0; }
+  .hl { color: var(--flow); }
+
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 15px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; }
+  th { color: var(--sub); font-weight: 600; font-size: 13px; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; padding: 16px 12px 60px; gap: 12px; }
+    nav { position: static; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 8px; }
+    nav ol { display: grid; grid-template-columns: 1fr 1fr; }
+    section { padding: 22px 18px; }
+    .points { grid-template-columns: 1fr; }
+    .qa .row { grid-template-columns: 1fr; }
+    h1 { font-size: 24px; }
+    /* 図の文字が小さくなりすぎないように、横に動かして見る */
+    figure .canvas { overflow-x: auto; }
+    figure .canvas svg { width: 760px; max-width: none; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav aria-label="目次">
+  <p class="label">目次</p>
+  <ol>
+    <li><a href="#overview">ひとことで言うと</a></li>
+    <li><a href="#parts">全体の構成</a></li>
+    <li><a href="#read">思い出す流れ</a></li>
+    <li><a href="#save">覚える流れ</a></li>
+    <li><a href="#files">記憶の置き方</a></li>
+    <li><a href="#tools">AI が使う道具</a></li>
+    <li><a href="#safety">記憶を守るしくみ</a></li>
+    <li><a href="#dev">開発の守り</a></li>
+    <li><a href="#limits">今できないこと</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<!-- 1 -->
+<section id="overview">
+  <h1>ai-memory のしくみ</h1>
+  <p class="lead">AI との会話で覚えておきたいことを PC のファイルに残し、新しいチャットでも使えるようにする道具。AI 用の「目次とメモ帳」を PC に置き、AI に引き方を教えたもの。</p>
+
+  <div class="points">
+    <div class="point"><span class="num">1</span><b>最初は目次だけ読む</b><span>全部の記憶を 1 件 1 行にまとめた目次を、会話の最初に読む。</span></div>
+    <div class="point"><span class="num">2</span><b>要るときだけ詳細を開く</b><span>目次を見て「これが要る」と思った記憶だけ、中身を読む。記憶が増えても会話が重くならない。</span></div>
+    <div class="point"><span class="num">3</span><b>覚えるのは AI が判断</b><span>型番や好みなど覚える価値のある話が出たら、AI が自分で保存して一言伝える。</span></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="parts">
+  <h2>全体の構成</h2>
+  <p class="lead">AI と記憶のファイルの間に、小さなプログラム（MCP サーバー）が入る。AI はファイルを直接いじらず、このプログラムに「探して」「読んで」「保存して」と頼む。</p>
+
+  <figure>
+  <div class="canvas">
+  <svg viewBox="0 0 860 504" role="img" aria-label="全体の構成図">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0969da"/></marker>
+      <marker id="arrg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker>
+    </defs>
+    <rect x="4" y="4" width="852" height="410" rx="12" fill="#f6f8fa" stroke="#d8dee4"/>
+    <text x="22" y="30" font-size="13" fill="#59636e">あなたの PC の中</text>
+
+    <!-- Ollama -->
+    <rect x="320" y="24" width="220" height="66" rx="10" fill="#fff" stroke="#d8dee4"/>
+    <text x="430" y="52" font-size="17" text-anchor="middle" font-weight="700">Ollama（任意）</text>
+    <text x="430" y="74" font-size="12" text-anchor="middle" fill="#59636e">言葉の意味を数値にする</text>
+    <line x1="430" y1="94" x2="430" y2="132" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text x="444" y="118" font-size="12" fill="#0969da">意味の近さを測る</text>
+
+    <g transform="translate(0,84)">
+    <!-- apps -->
+    <rect x="24" y="52" width="196" height="76" rx="10" fill="#fff" stroke="#d8dee4"/>
+    <text x="122" y="84" font-size="17" text-anchor="middle" font-weight="700">Claude Code</text>
+    <text x="122" y="108" font-size="13" text-anchor="middle" fill="#59636e">開発・普段のチャット</text>
+    <rect x="24" y="146" width="196" height="76" rx="10" fill="#fff" stroke="#d8dee4"/>
+    <text x="122" y="178" font-size="17" text-anchor="middle" font-weight="700">Claude Desktop</text>
+    <text x="122" y="202" font-size="13" text-anchor="middle" fill="#59636e">チャット</text>
+
+    <!-- server -->
+    <rect x="320" y="52" width="220" height="170" rx="10" fill="#fff" stroke="#0969da" stroke-width="1.5"/>
+    <text x="430" y="84" font-size="17" text-anchor="middle" font-weight="700" fill="#0969da">MCP サーバー</text>
+    <text x="430" y="104" font-size="12" text-anchor="middle" fill="#59636e">AI と記憶の間の窓口</text>
+    <rect x="338" y="118" width="184" height="40" rx="6" fill="#ddf4ff"/>
+    <text x="430" y="143" font-size="13" text-anchor="middle">9 つの道具 ＋ 使い方の指示</text>
+    <rect x="338" y="166" width="184" height="40" rx="6" fill="#f6f8fa"/>
+    <text x="430" y="191" font-size="13" text-anchor="middle">読み書き・検索・目次作り</text>
+
+    <!-- files -->
+    <rect x="636" y="52" width="200" height="170" rx="10" fill="#fff" stroke="#1a7f37" stroke-width="1.5"/>
+    <text x="736" y="84" font-size="17" text-anchor="middle" font-weight="700" fill="#1a7f37">記憶のファイル</text>
+    <text x="736" y="104" font-size="12" text-anchor="middle" fill="#59636e">ホームの .ai-memory フォルダ</text>
+    <rect x="654" y="118" width="164" height="32" rx="6" fill="#dafbe1"/>
+    <text x="736" y="139" font-size="13" text-anchor="middle">目次（index.md）</text>
+    <rect x="654" y="158" width="164" height="48" rx="6" fill="#f6f8fa"/>
+    <text x="736" y="178" font-size="13" text-anchor="middle">記憶 1 件 1 ファイル</text>
+    <text x="736" y="197" font-size="12" text-anchor="middle" fill="#59636e">分類ごとのフォルダ</text>
+
+    <!-- arrows -->
+    <line x1="224" y1="92" x2="316" y2="120" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <line x1="224" y1="184" x2="316" y2="156" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <line x1="544" y1="137" x2="632" y2="137" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text x="588" y="126" font-size="12" text-anchor="middle" fill="#0969da">読む・書く</text>
+
+    <!-- browser / web -->
+    <rect x="24" y="248" width="196" height="66" rx="10" fill="#fff" stroke="#d8dee4"/>
+    <text x="122" y="276" font-size="17" text-anchor="middle" font-weight="700">ブラウザ</text>
+    <text x="122" y="298" font-size="13" text-anchor="middle" fill="#59636e">自分で見て直す</text>
+    <rect x="320" y="248" width="220" height="66" rx="10" fill="#fff" stroke="#0969da" stroke-width="1.5"/>
+    <text x="430" y="276" font-size="17" text-anchor="middle" font-weight="700" fill="#0969da">見て直す画面（web）</text>
+    <text x="430" y="298" font-size="12" text-anchor="middle" fill="#59636e">127.0.0.1 だけ・合言葉付き</text>
+    <line x1="224" y1="281" x2="316" y2="281" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <line x1="544" y1="270" x2="660" y2="228" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text x="616" y="282" font-size="12" text-anchor="middle" fill="#0969da">store を通る</text>
+
+    <!-- non MCP -->
+    <rect x="636" y="358" width="200" height="54" rx="10" fill="#fff" stroke="#d8dee4"/>
+    <text x="736" y="382" font-size="15" text-anchor="middle" font-weight="700">ChatGPT など</text>
+    <text x="736" y="401" font-size="12" text-anchor="middle" fill="#59636e">この PC につなげない AI</text>
+    <line x1="760" y1="226" x2="760" y2="354" stroke="#8c959f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrg)"/>
+    <text x="772" y="300" font-size="12" fill="#59636e">目次を</text>
+    <text x="772" y="316" font-size="12" fill="#59636e">手で貼る</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption>青い矢印は自動のやりとり。点線は人が手で行う使い方。Claude Code・Desktop・見て直す画面は、同じ記憶のフォルダを共有する。見て直す画面もファイルを直接書かず、MCP サーバーと同じ読み書きの部品（store）を通るので、同じ検査と履歴が効く。画面の検索も Ollama を使う。</figcaption>
+  </figure>
+
+  <div class="cards">
+    <div class="card"><span class="tag">src/ai_memory/web.py</span><div class="head">見て直す画面（web）</div><div class="body">記憶の一覧・検索・中身をブラウザで見て、直す・アーカイブへ移す・前の版に戻すができるページ。変更の操作は合言葉と送り元の確認がないと受け付けない。自分の PC からだけ、起動のたびに変わる合言葉付きの URL で開く。</div></div>
+    <div class="card"><span class="tag">src/ai_memory/server.py</span><div class="head">窓口（server）</div><div class="body">AI に 9 つの道具と「使い方の指示」を渡し、頼まれた操作を倉庫番に回す。</div></div>
+    <div class="card"><span class="tag">src/ai_memory/store.py</span><div class="head">倉庫番（store）</div><div class="body">ファイルの読み書き、検索、目次の作り直し。AI との接続方法は知らない。</div></div>
+    <div class="card"><span class="tag">src/ai_memory/secrets.py</span><div class="head">検査係（secrets）</div><div class="body">保存する文字にカード番号やパスワードらしきものがないか調べ、種類だけを返す。倉庫番が保存の前に呼ぶ。</div></div>
+    <div class="card"><span class="tag">src/ai_memory/vectors.py</span><div class="head">近さ係（vectors）</div><div class="body">記憶のタイトル・要約・タグを Ollama に渡して数値にし、意味の近さを測る。Ollama がなくても、ほかの機能は動く。倉庫番からだけ呼ばれる。</div></div>
+    <div class="card"><span class="tag">src/ai_memory/history.py</span><div class="head">履歴係（history）</div><div class="body">記憶フォルダ専用の git で、変更のたびに記録を残し、前の版を取り出す。倉庫番からだけ呼ばれる。</div></div>
+    <div class="card file"><span class="tag file">%USERPROFILE%\.ai-memory\</span><div class="head">記憶のファイル</div><div class="body">記憶そのもの。メモ帳で開いても読める Markdown。</div></div>
+  </div>
+  <p>窓口と倉庫番を分けたのは、記憶の扱い方を AI との接続方法から切り離すため。将来スマホ向けに別の窓口を足しても、倉庫番はそのまま使える。</p>
+</section>
+
+<!-- 3 -->
+<section id="read">
+  <h2>思い出す流れ</h2>
+  <p class="lead">例：「洗濯機の槽洗浄ってどうやるの？」と聞いたとき。</p>
+
+  <ol class="steps">
+    <li><span class="n">1</span><span class="who">会話の最初</span>
+      <span class="title">AI が目次を読む</span>
+      <span class="desc">届くのは 1 件 1 行の目次だけ。中身（本文）はまだ読まない。</span>
+      <span class="say">- [possession/washing-machine] ドラム洗濯機：ドラム式洗濯機はメーカー AB-1234</span></li>
+    <li><span class="n">2</span><span class="who">あなた</span>
+      <span class="title">質問する</span>
+      <span class="say">「洗濯機の槽洗浄ってどうやるの？」</span></li>
+    <li><span class="n">3</span><span class="who">AI</span>
+      <span class="title">目次に「洗濯機」がある → その記憶だけ開く</span>
+      <span class="desc">型番や買った時期など、本文の詳細を読む。目次で見つからないときは検索する（言葉が違っても、意味の近い記憶が見つかる）。</span></li>
+    <li><span class="n">4</span><span class="who">AI</span>
+      <span class="title">その型番の使い方を調べる</span>
+      <span class="desc">Web 検索など、AI がもともと持つ力を使う。</span></li>
+    <li><span class="n">5</span><span class="who">AI</span>
+      <span class="title">型番を聞き返さずに答える</span>
+      <span class="say">「AB-1234 なら、槽洗浄コースで…」</span></li>
+  </ol>
+  <p>好みの記憶も同じ流れで使う。「週末の過ごし方を提案して」と聞かれたら、目次の「好み・考え方」から関係しそうなものを読み、それに合わせて提案する。</p>
+</section>
+
+<!-- 4 -->
+<section id="save">
+  <h2>覚える流れ</h2>
+  <p class="lead">保存するかどうかは AI が判断する。聞き返さずに保存し、保存したことだけを一言伝える。</p>
+
+  <ol class="steps">
+    <li><span class="n">1</span><span class="who">あなた</span>
+      <span class="title">会話の中で話す</span>
+      <span class="say">「うちの洗濯機は AB-1234 だよ」</span></li>
+    <li><span class="n">2</span><span class="who">AI</span>
+      <span class="title">覚える価値があるか判断する</span>
+      <span class="desc">持ち物の型番、はっきり言った好みや考え方、決めたことは保存する。パスワードやカード番号などは保存しない。</span></li>
+    <li><span class="n">3</span><span class="who">MCP サーバー</span>
+      <span class="title">秘密情報がないか調べ、ファイルに書き、目次を作り直す</span>
+      <span class="desc">前と違う情報（買い替えなど）なら、新しく作らず同じ記憶を上書きする。</span></li>
+    <li><span class="n">4</span><span class="who">AI</span>
+      <span class="title">一言だけ伝える</span>
+      <span class="say">「洗濯機の型番を記憶しました」</span></li>
+  </ol>
+  <div class="note"><b>記憶が 2 か所に分かれないように</b>：AI のアプリにもともと自動の記憶があるときは、どちらを使うかを決めておく。Claude Code なら、自動記憶を止め、CLAUDE.md に「記憶は ai-memory を使う」と書く。</div>
+</section>
+
+<!-- 5 -->
+<section id="files">
+  <h2>記憶の置き方</h2>
+  <p class="lead">記憶は 5 つの分類に分けて、1 件 1 ファイルで置く。</p>
+
+  <div class="cards">
+    <div class="card"><span class="tag">profile</span><div class="head">利用者自身のこと</div><div class="body">例：呼び名</div></div>
+    <div class="card"><span class="tag">preference</span><div class="head">好み・考え方</div><div class="body">例：コーヒーは浅煎りが好き</div></div>
+    <div class="card"><span class="tag">possession</span><div class="head">持ち物</div><div class="body">例：洗濯機の型番</div></div>
+    <div class="card"><span class="tag">knowledge</span><div class="head">わかったこと・手順</div><div class="body">例：家電の手入れの手順</div></div>
+    <div class="card"><span class="tag">project</span><div class="head">取り組み・決めたこと</div><div class="body">例：開発中のツールの方針</div></div>
+  </div>
+
+  <details>
+    <summary>記憶 1 件のファイルの中身を見る</summary>
+    <div class="inner">
+      <p>「---」で囲んだ部分が見出し情報、その下が本文。目次に載るのは <b>summary（1 行の要約）</b> だけ。</p>
+<pre><code>---
+id: possession/washing-machine   <span class="hl">← 分類/名前（ファイルの場所と同じ）</span>
+title: ドラム洗濯機
+summary: ドラム式洗濯機はメーカー AB-1234   <span class="hl">← 目次に載る 1 行</span>
+tags: [家電, 洗濯機]
+created: '2026-12-21'
+updated: '2026-12-21'
+---
+本文（詳細）。型番、買った時期、気づいたことなど。</code></pre>
+    </div>
+  </details>
+  <details>
+    <summary>目次（index.md）の中身を見る</summary>
+    <div class="inner">
+      <p>保存や削除のたびに、全部のファイルから自動で作り直す。手では編集しない。</p>
+<pre><code># 記憶の概要
+
+## プロフィール（profile）
+- [profile/preferred-name] 呼び名：「たろう」と呼ぶ（呼び方）
+
+## 持ち物（possession）
+- [possession/washing-machine] ドラム洗濯機：ドラム式洗濯機はメーカー AB-1234（家電, 洗濯機）</code></pre>
+    </div>
+  </details>
+  <p style="color:var(--sub);font-size:14px">この資料の名前と型番は架空のもの。</p>
+</section>
+
+<!-- 6 -->
+<section id="tools">
+  <h2>AI が使う道具</h2>
+  <p class="lead">AI が記憶を扱う手段はこの 9 つだけ。</p>
+  <div class="cards">
+    <div class="card"><span class="tag">memory_overview</span><div class="head">目次を読む</div><div class="body">全記憶の 1 行要約が返る。</div></div>
+    <div class="card"><span class="tag">memory_search</span><div class="head">探す</div><div class="body">言葉が含まれるもの（キーワード）と、意味の近いものを合わせて返す。どちらで当たったかが付く。要約だけで、本文は返さない。</div></div>
+    <div class="card"><span class="tag">memory_read</span><div class="head">1 件の詳細を読む</div><div class="body">本文を含む全部が返る。つながっている記憶や URL と、この記憶をつないでいる記憶も返る。</div></div>
+    <div class="card"><span class="tag">memory_save</span><div class="head">保存する</div><div class="body">同じ id なら上書きになる。links で関係する記憶や URL とつなげる（調べた説明書を持ち物とつなぐなど）。</div></div>
+    <div class="card"><span class="tag">memory_delete</span><div class="head">消す</div><div class="body">実際は _archive フォルダに移すだけ。</div></div>
+    <div class="card"><span class="tag">memory_history</span><div class="head">変更の一覧を見る</div><div class="body">版の番号、日時、操作（保存・削除・元に戻す）が新しい順に返る。消した記憶も引ける。</div></div>
+    <div class="card"><span class="tag">memory_restore</span><div class="head">前の版に戻す</div><div class="body">版の番号を指定して戻す。戻したこと自体も履歴に残る。今と同じ内容の版なら何もしない。</div></div>
+    <div class="card"><span class="tag">memory_tidy_candidates</span><div class="head">重複の候補を見る</div><div class="body">意味がとても近い記憶の組が返る。同じ内容なら AI が 1 件にまとめ、一言伝える。概要の末尾にも組の数が出る。</div></div>
+    <div class="card"><span class="tag">memory_tidy_dismiss</span><div class="head">候補から外す</div><div class="body">同じ内容ではない組を外し、以後は出さない。</div></div>
+  </div>
+  <p>意味の近さは、PC の Ollama で動かす埋め込みモデル（bge-m3）で測る。「洗濯物」で洗濯機の記憶、「休みの日」で週末の好みの記憶が見つかる。Ollama が止まっているときは、言葉が含まれるかだけで探す。カタカナの外来語と漢字の言葉（「ランドリー」と「洗濯」）を結びつけるのは苦手なので、見つからないときは AI が言い換えて探し直す。</p>
+</section>
+
+<!-- 7 -->
+<section id="safety">
+  <h2>記憶を守るしくみ</h2>
+  <p class="lead">起きうる心配ごとと、その対策。</p>
+  <div class="qa">
+    <div class="row"><div class="q">Claude Code と Desktop が同時に書いて、記憶が壊れる</div><div class="a">操作を 1 つずつ順番に行う。2 つのプロセスから 300 回ずつ保存・削除しても、エラーも取りこぼしもないことを試験で確認した。</div></div>
+    <div class="row"><div class="q">書いている途中で止まり、ファイルが半分になる</div><div class="a">一時ファイルに書き終えてから、本物と入れ替える。</div></div>
+    <div class="row"><div class="q">間違って消してしまう</div><div class="a">消すときは _archive フォルダに移すだけ。ファイルは残る。消した記憶も、履歴から元に戻せる。</div></div>
+    <div class="row"><div class="q">間違って上書きしてしまう</div><div class="a">保存・削除・元に戻すのたびに、記憶フォルダ専用の git（PC の外に送らない）に記録する。memory_restore で前の版に戻せる。メモ帳などで手で書き換えた中身には例外がある（下の「履歴の記録のされ方を見る」）。</div></div>
+    <div class="row"><div class="q">手で編集したファイルが壊れていて、全体が止まる</div><div class="a">読めないファイルは飛ばして動き続け、目次の最後に理由と一緒に出す。</div></div>
+    <div class="row"><div class="q">おかしな id で、フォルダの外を読み書きされる</div><div class="a">id は「分類/半角英小文字・数字・ハイフン」だけ受け付け、フォルダの外を指していないかも確かめる。</div></div>
+    <div class="row"><div class="q">AI が判断を誤って、パスワードやカード番号を保存してしまう</div><div class="a">保存の前にプログラムが調べ、カード番号・マイナンバー・パスワード・API キー・口座番号らしきものがあれば断る。断るときも種類だけを返し、値は返さない。手で置いたファイルは調べない。</div></div>
+    <div class="row"><div class="q">個人情報が外に出る</div><div class="a">このプログラムは PC の外に通信しない。記憶のフォルダもコードとは別の場所にある。ただし、<b>AI が読んだ概要や記憶は、会話の一部としてその AI のサービスに送られる</b>。</div></div>
+  </div>
+  <div class="note"><b>注意</b>：履歴は同じドライブの中にあるだけで、別のドライブやクラウドへの写しはない。ドライブ自体が壊れたときは守れない。記憶は暗号化されず、そのまま読める文字で保存される。git が使えないときも保存はでき、AI からの操作では結果に「履歴を残せなかった」と出る（画面からの操作では出ない）。</div>
+  <details>
+    <summary>履歴の記録のされ方を見る</summary>
+    <div class="inner">
+      <p>記憶フォルダの中に、コードとは別の git がある。リモートは設定しない。最初の操作のときに自動で作られ、それまでの中身が最初の記録になる。手で置いたり書き換えたりしたファイルは、次の操作の記録に一緒に入る。ただし、その前に同じ記憶を AI や画面が上書き保存すると、手書きの中身は残らない。</p>
+<pre><code>save possession/washing-machine       <span class="hl">← 操作と id</span>
+delete possession/washing-machine
+restore possession/washing-machine v1 <span class="hl">← 版 1 の内容に戻した</span></code></pre>
+      <p><code>.lock</code>、<code>.vectors.json</code>、目次（index.md）は毎回作り直せるので記録しない（記憶フォルダの <code>.gitignore</code>）。整理の候補から外した組の記録（<code>.tidy-dismissed.json</code>）は作り直せない判断なので、次の保存のときに一緒に記録する。PC 全体の git の設定（.gitconfig、全体の gitignore と attributes など）は読まない。名前が index の記憶だけは、目次と同じファイル名なので記録されない。</p>
+    </div>
+  </details>
+</section>
+
+<!-- 8 -->
+<section id="dev">
+  <h2>開発の守り</h2>
+  <p class="lead">コードを変えたとき、壊れていないかは機械が確かめる。<code>sh .githooks/install</code> で有効にしておくと、コミットの前に次のチェックが自動で走り、1 つでも失敗したらコミットが止まる。</p>
+  <figure>
+  <div class="canvas">
+  <svg viewBox="0 0 860 110" role="img" aria-label="コミット前の自動チェック">
+    <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0969da"/></marker></defs>
+    <g font-size="13" text-anchor="middle">
+      <rect x="4" y="20" width="120" height="66" rx="10" fill="#f6f8fa" stroke="#d8dee4"/><text x="64" y="58" font-weight="700" fill="#1f2328">コミットする</text>
+      <rect x="150" y="20" width="120" height="66" rx="10" fill="#fff" stroke="#d8dee4"/><text x="210" y="48" font-weight="700" fill="#1f2328">個人情報の検査</text><text x="210" y="70" fill="#59636e">名前・アドレス</text>
+      <rect x="296" y="20" width="120" height="66" rx="10" fill="#fff" stroke="#d8dee4"/><text x="356" y="48" font-weight="700" fill="#1f2328">ruff</text><text x="356" y="70" fill="#59636e">危険な書き方</text>
+      <rect x="442" y="20" width="120" height="66" rx="10" fill="#fff" stroke="#d8dee4"/><text x="502" y="48" font-weight="700" fill="#1f2328">mypy</text><text x="502" y="70" fill="#59636e">型の食い違い</text>
+      <rect x="588" y="20" width="120" height="66" rx="10" fill="#fff" stroke="#d8dee4"/><text x="648" y="48" font-weight="700" fill="#1f2328">pytest</text><text x="648" y="70" fill="#59636e">テスト</text>
+      <rect x="734" y="20" width="120" height="66" rx="10" fill="#dafbe1" stroke="#1a7f37"/><text x="794" y="58" font-weight="700" fill="#1a7f37">保存される</text>
+    </g>
+    <g stroke="#0969da" stroke-width="2.5">
+      <line x1="126" y1="53" x2="146" y2="53" marker-end="url(#a4)"/>
+      <line x1="272" y1="53" x2="292" y2="53" marker-end="url(#a4)"/>
+      <line x1="418" y1="53" x2="438" y2="53" marker-end="url(#a4)"/>
+      <line x1="564" y1="53" x2="584" y2="53" marker-end="url(#a4)"/>
+      <line x1="710" y1="53" x2="730" y2="53" marker-end="url(#a4)"/>
+    </g>
+  </svg>
+  </div>
+  <figcaption>記憶の書き込み部分（store.py）を変えたときだけ、時間のかかる同時書き込みテストも流す。</figcaption>
+  </figure>
+  <p>送信（push）の前にも、これから送るコミットに個人情報がないかを調べる。</p>
+</section>
+
+<!-- 9 -->
+<section id="limits">
+  <h2>今できないこと</h2>
+  <table>
+    <tr><th>できないこと</th><th>理由</th><th>広げるなら</th></tr>
+    <tr><td>スマホや Web 版の ChatGPT から直接使う</td><td>サーバーが PC の中だけで動いている</td><td>サーバーをネット上に置き、ログインの仕組みを付ける（作る量と情報漏れの危険が大きく増える）</td></tr>
+    <tr><td>ドライブが壊れても記憶を守る</td><td>履歴は同じドライブの中にしかない</td><td>記憶フォルダの写しを、別のドライブに自分で作る</td></tr>
+  </table>
+</section>
+
+</main>
+</div>
+
+<script>
+  // 目次のうち、いま読んでいる節を強調する
+  const links = [...document.querySelectorAll("nav a")];
+  const byId = Object.fromEntries(links.map(a => [a.getAttribute("href").slice(1), a]));
+  const observer = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (e.isIntersecting) {
+        links.forEach(a => a.classList.remove("active"));
+        byId[e.target.id]?.classList.add("active");
+      }
+    }
+  }, { rootMargin: "-30% 0px -60% 0px" });
+  document.querySelectorAll("section[id]").forEach(s => observer.observe(s));
+</script>
+</body>
+</html>

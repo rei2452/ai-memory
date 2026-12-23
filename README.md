@@ -1,0 +1,178 @@
+# ai-memory
+
+**English summary** — A local MCP server that keeps what an AI should remember about you (belongings, preferences, decisions) as plain Markdown files on your own PC. The AI reads a one-line-per-memory overview first and opens the details only when needed. Any MCP client on the same PC, such as Claude Code or Claude Desktop, can share the same memories. Tested on Windows only. The UI, the tool messages and the instructions sent to the AI are in Japanese. MIT License.
+
+---
+
+AI との会話で覚えておきたいこと（持ち物の型番、好み、決めたこと）を、PC の中の Markdown ファイルに保存し、新しいチャットでも、別の AI でも使えるようにするツール。
+
+- **最初は概要だけ読む**：1 件 1 行の概要を読み、必要な記憶だけ中身を開く。記憶が増えても会話が重くなりにくい。
+- **覚えるのは AI**：「洗濯機は AB-1234」と話せば、AI が保存して一言伝える。次に使い方を聞けば、型番を聞き返さずに答えられる。
+- **ただのファイル**：メモ帳で読める。AI や画面で上書き・削除しても、履歴から元に戻せる（手で書き換えた中身などの例外は「記憶の履歴」に書いた）。
+
+しくみの図解は [docs/architecture.html](docs/architecture.html)（ダウンロードしてブラウザで開く）。
+
+## 使う前に知っておくこと
+1. **記憶は暗号化されない**。PC の中に、そのまま読める文字で保存される。PC を使えるほかの人や、ほかのプログラムからも読める。
+2. **読んだ記憶は、使っている AI のサービスに送られる**。ai-memory 自体は PC の外に通信しないが、AI が受け取った概要や記憶は、会話の一部としてその AI の提供元に送られる。送りたくないことは保存しない。
+3. **秘密情報の検査には見逃しがある**。パスワードやカード番号らしきものは保存を断るが、すべては見つけられない。
+
+## 準備
+必要なもの：Windows、[Python](https://www.python.org/) 3.11 以上、[Git](https://git-scm.com/)（記憶の履歴にも使う）。Mac と Linux では確認していない。
+
+PowerShell で、入れたいフォルダに移動してから実行する。
+```powershell
+git clone https://github.com/rei2452/ai-memory.git
+```
+```powershell
+cd ai-memory
+```
+```powershell
+py -3 -m venv .venv
+```
+```powershell
+.venv\Scripts\python -m pip install -e .
+```
+次を実行すると、登録に使う起動プログラムの場所が表示される。
+```powershell
+(Resolve-Path .venv\Scripts\python.exe).Path
+```
+
+## AI に登録する
+下の例の `C:\\tools\\ai-memory\\…` を、上で表示された場所に置き換える。JSON の中では `\` を `\\` と 2 つ書く。設定ファイルに `mcpServers` がまだなければ例をそのまま足し、すでにあればその中に `"ai-memory": { … }` の部分だけを足す。どちらも、前後の項目との間を `,` で区切る。
+
+### Claude Code（すべてのプロジェクトで使う）
+`%USERPROFILE%\.claude.json` のいちばん外側の `mcpServers` に追加し、Claude Code を開き直す。
+```json
+"mcpServers": {
+  "ai-memory": {
+    "type": "stdio",
+    "command": "C:\\tools\\ai-memory\\.venv\\Scripts\\python.exe",
+    "args": ["-m", "ai_memory"],
+    "env": {}
+  }
+}
+```
+
+### Claude Desktop
+設定画面の「開発者」から設定ファイル（`claude_desktop_config.json`）を開き、`mcpServers` に追加して Claude Desktop を再起動する。
+```json
+"mcpServers": {
+  "ai-memory": {
+    "command": "C:\\tools\\ai-memory\\.venv\\Scripts\\python.exe",
+    "args": ["-m", "ai_memory"]
+  }
+}
+```
+
+### 確かめる
+新しいチャットで「うちの洗濯機は AB-1234 だよ」と話し、AI が「記憶しました」と答えればよい。別の新しいチャットで「うちの洗濯機の型番は？」と聞くと、記憶から答える。
+
+同時に両方から使っても、同じ記憶フォルダを安全に共有できる（操作は 1 つずつ順に行う）。
+
+## 記憶の場所
+既定は、ホームフォルダの下の `.ai-memory`（`C:\Users\<名前>\.ai-memory`）。最初に使ったときに作られる。変えるときは、登録の `env` に `AI_MEMORY_DIR` を書く。
+```json
+"env": { "AI_MEMORY_DIR": "D:\\my-memories" }
+```
+分類ごとのフォルダに 1 件 1 ファイルで保存され、全体の 1 行要約が `index.md`（概要）に自動で作られる。下の説明の「記憶フォルダ」は、この場所を指す。
+
+## 意味の近さで探す（ベクトル検索）
+- 検索は、言葉が含まれる記憶（キーワード）に加えて、意味の近い記憶も探す。結果には、どちらで当たったかが「キーワード」「意味 0.52」のように付く。
+- 意味の近さは、PC の Ollama で動かす埋め込みモデル bge-m3 で測る。PC の外には通信しない。使わなくてもよい。準備（[Ollama](https://ollama.com/) を入れてから。約 1.2 GB）：
+  ```powershell
+  ollama pull bge-m3
+  ```
+- Ollama が動いていないときは、キーワード検索だけで答え、結果にそのことが出る。Ollama がモデルを読み込んでいない最初の 1 回は、20 秒ほどかかることがある。
+- 埋め込みは記憶フォルダの `.vectors.json` に保存され、中身が変わった記憶だけ作り直す。消しても次の検索で作り直されるので、困ったら消してよい。記憶の履歴には入らない。
+- bge-m3 は、カタカナの外来語と漢字の言葉（「ランドリー」と「洗濯」など）を結びつけるのが苦手。見つからないときは AI が言い換えて探し直す。
+
+## 記憶を見て直す画面
+```powershell
+.venv\Scripts\python -m ai_memory.web
+```
+- ai-memory を入れたフォルダで実行する。`AI_MEMORY_DIR` で場所を変えているときは、先に `$env:AI_MEMORY_DIR = "D:\my-memories"` を実行する。
+- 表示された URL（`http://127.0.0.1:8765/?t=...`）をブラウザで開く。分類ごとの一覧、検索、1 件の中身（つながり・被リンク・履歴）が見られる。
+- 自分の PC（127.0.0.1）からしか開けない。URL の `t=` は起動のたびに変わる合言葉で、これがないと開けない。ほかの人に渡さない。番号を変えるときは末尾に番号を付ける（例：`-m ai_memory.web 8800`）。
+- 1 件のページから「この記憶を直す」「アーカイブへ移す」、履歴の「この版に戻す」ができる。一覧の「＋ 新しい記憶」で新しく作れる。保存は AI からの保存と同じ検査（秘密情報、id の規則）とロックと履歴を通る。
+- 止めるときは Ctrl+C。
+
+## 記憶どうしのつながり
+- `memory_save` の `links` に、関係するほかの記憶の id や URL を入れられる（例：洗濯機の説明書の記憶から `possession/washing-machine` へ）。省くと今のつながりを残し、空のリストで消す。
+- `memory_read` は、つながり先のタイトルと、逆にこの記憶をつないでいる記憶も返す。つながり先がないときは「見つからない」と添える。概要には載せない。
+
+## 記憶の整理（重複の候補）
+- 意味がとても近い記憶の組（類似度 0.80 以上）を、重複の候補として `memory_tidy_candidates` で見られる。概要の末尾にも「整理の候補が N 組あります」と出る（保存済みの埋め込みで数えるので、Ollama は呼ばない）。
+- 判断は AI に任せている。同じ内容なら 1 件にまとめ、食い違うなら新しい方を残し、「〇〇と△△をまとめました」と一言伝える。履歴があるので元に戻せる。
+- 同じ内容ではない組は `memory_tidy_dismiss` で候補から外し、以後は出さない（記憶フォルダの `.tidy-dismissed.json` に記録）。
+
+## 記憶の履歴（元に戻す）
+保存・削除・元に戻すのたびに、記憶フォルダ専用の git（リモートはなく、PC の外には送らない）に自動で記録する。最初の操作のときに git が作られ、それまでの中身が最初の記録になる。
+- 誤って上書き・削除したときは、AI に「洗濯機の記憶を前の状態に戻して」のように頼む。AI は `memory_history` で版の一覧を見て、`memory_restore` で戻す。戻したこと自体も履歴に残る（今と同じ内容の版を指定したときは、何もせず「すでにその内容です」と返す）。
+- 最後の記録の後にメモ帳などで手で書き換えた中身は、元に戻す前に「手での変更（元に戻す前に記録）」として先に履歴に残る（残せないときは戻さずに断る）。その版にも AI や画面から戻せる。ただし、手書きの中身が読めないとき（UTF-8 でない、先頭の `---` で囲んだ部分がないなど形式が崩れている）は、履歴に残るだけで、AI や画面からは戻せない。取り出したいときは AI に「履歴の○番の版の中身を git で取り出して」と頼む。
+- **手で書き換えた中身が消える場合がある**。書き換えた後、ほかの操作で履歴に入る前に、同じ記憶を AI や画面が上書き保存すると、手書きの中身は履歴に残らず、元に戻せない。知らせも出ない。直すときは、メモ帳より画面の「この記憶を直す」を使うほうがよい。
+- git が入っていない、またはコミットに失敗したときも記憶の保存はできる。AI からの操作では、結果に「履歴を残せなかった」と理由が出る。画面からの操作では出ない。画面で保存したときは、その記憶のページの履歴に新しい版があるかで確かめられる。
+- 履歴は同じドライブの中にあるだけで、ドライブ自体が壊れたときは守れない。
+- 記憶フォルダの git は、自分の PC 全体の git の設定（`.gitconfig`、全体の gitignore と attributes など）を読まないので、記憶のファイルが全体の設定のせいで履歴から外れることはない。
+- 名前が `index` の記憶（`knowledge/index` など）は、概要の `index.md` と同じファイル名なので履歴に入らない。この名前は使わない。
+- 自分で見るときは、`git -C $HOME\.ai-memory log` などの読むだけのコマンドを使う。`status`、`add`、`commit`、`checkout` などの書き込む操作はしない（ai-memory の記録と重なって壊れるおそれがある）。
+
+## 秘密情報の拒否
+AI に「保存しない」と指示しているだけでなく、`memory_save` が保存の前に調べ、次のものがあれば何も書かずに断る。断るときは種類と欄（id、title、summary、tags、links、body）だけを返し、見つけた値は返さない。全角の数字や、空白・ハイフンの区切りがあっても見つける。
+- カード番号（13〜19 桁で、カード番号の検査式に合うもの）
+- マイナンバー（12 桁で、最後の検査用数字が合うもの）
+- パスワード（「パスワード」「password」「暗証番号」「PIN」のあとに、「:」「=」「は」、かぎ括弧、引用符をはさんで続く値。空白だけをはさむときは、数字を含む値だけ。`"password": "…"` のような JSON の書き方も見つける。値は英数字・記号 4 文字以上。よく知られたパスワード管理ソフトの名前（1Password、Bitwarden、Proton Pass、Google パスワードマネージャー、iCloud キーチェーンなど）と伏せ字は値とみなさない）
+- API キー・トークン（`sk-`、`ghp_`、`github_pat_`、`AKIA`、`xox` などで始まるよく知られた形と秘密鍵）
+- 口座番号（「口座」と同じ行にある 7 桁の数字）
+
+型番、電話番号、日付、郵便番号は断らない（「口座」と同じ行に 7 桁の数字があるときは、郵便番号でも断る）。手で置いたファイルは調べず、そのまま読める。
+
+誤検出を減らすために、見つける範囲を絞っている。カード番号とマイナンバーは、区切りがないか、よく使われる区切り方（4-4-4-4 など）のときだけ見つける（空白 2 つや 8 桁ずつの区切りは見逃す）。日本語や 3 文字以下のパスワードと、「パスワードabcd1234」「パスワード correct-horse」「パスワードを hunter22 に変えた」のような書き方も見逃す。プログラムの検査は最後の守りで、AI が保存しないことが前提。
+
+## この PC の MCP サーバーにつなげない AI で使う（Web 版の ChatGPT や Gemini、スマホのアプリなど）
+ai-memory はこの PC の中だけで動くので、これらの AI は記憶フォルダを直接読めない。概要や記憶のファイルを会話に貼って使う。
+
+### 記憶を使ってもらう
+1. 記憶フォルダの `index.md`（概要）をメモ帳などで開き、中身をすべてコピーする。
+   概要は、Claude Code か Claude Desktop で記憶を使うたびに最新に作り直される。手でファイルを足した直後など、最新か不安なときは、次のコマンドで作り直してから開く（`AI_MEMORY_DIR` で場所を変えているときは、先に `$env:AI_MEMORY_DIR = "D:\my-memories"` を実行する）。
+   ```powershell
+   .venv\Scripts\python -c "from ai_memory.server import memory_dir_from_env as d; from ai_memory.store import MemoryStore; print(MemoryStore(d()).overview())"
+   ```
+2. 会話の最初に、次の一文を付けて貼る。
+   ```
+   以下は私についての記憶の概要です。質問に関係するものがあれば使って答えてください。
+   詳しく知りたい記憶があれば、その id（[ ] の中）を教えてください。
+   ```
+3. AI が詳しい内容を求めたら、その id のファイル（例：`possession/washing-machine` なら `possession\washing-machine.md`）を開いて、中身を貼る。
+
+概要には記憶の 1 行要約だけが載る。貼る前に、その AI に渡してよい内容か目を通す。
+
+### 新しく覚えたことを残す
+これらの AI は記憶ファイルを書けない。会話で覚えておきたいことが出てきたら、次のどちらかで残す。
+- Claude Code か Claude Desktop に「〇〇を記憶して」と伝える（おすすめ）。
+- 自分でファイルを作る。記憶フォルダの `<分類>\<半角英小文字の名前>.md` に、次の形で書く。分類は profile、preference、possession、knowledge、project のどれか。
+  ```markdown
+  ---
+  id: possession/rice-cooker
+  title: 炊飯器
+  summary: AB-5678（2025年購入）
+  tags: [家電]
+  ---
+  本文（詳細）
+  ```
+  形式が合わないファイルは、概要の末尾に「読めなかったファイル」として理由付きで表示される。
+
+## 開発に参加する
+```powershell
+.venv\Scripts\python -m pip install -e ".[dev]"
+```
+```powershell
+& "$(Split-Path (Get-Command git).Source)\..\bin\sh.exe" .githooks/install
+```
+- 2 つめのコマンドで、コミットと送信の前の自動チェックが有効になる（個人情報の検査、ruff、mypy、pytest）。Git Bash なら `sh .githooks/install`。
+- 作成者のメールアドレスは、GitHub の非公開用アドレス（`…@users.noreply.github.com`）でないとコミットが止まる。
+- 自分の名前などを検査に加えるときは、1 行に 1 語ずつ書いたファイルをこのフォルダの外に置き、`git config personalinfo.words <ファイル>` で指す。
+- テストやモジュールの決まりは [CLAUDE.md](CLAUDE.md) にある。
+
+## ライセンス
+[MIT](LICENSE)
