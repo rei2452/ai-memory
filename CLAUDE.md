@@ -5,7 +5,7 @@ AI の記憶を Markdown ファイルに外出しし、ローカル MCP サー�
 ## プロジェクト設定
 - 言語・実行環境：Python 3.11 以上（確認しているのは Windows）、MCP 公式 SDK（`mcp` パッケージ）、仮想環境 `.venv`
 - テスト：`.venv\Scripts\python tools\run_tests.py`（約 2 分。ファイルごとに同時に流す）。時間のかかるテストも流すときは `--slow`（約 8 分）。本物の Ollama を使うテストは `.venv\Scripts\python -m pytest -m ollama`
-- Lint・型チェック：`.venv\Scripts\python -m ruff check .`、`.venv\Scripts\python -m mypy tools src tests`
+- Lint・型チェック：`.venv\Scripts\python -m ruff check .`、`.venv\Scripts\python -m mypy tools src tests main.py`
 - 自動チェック：`sh .githooks/install` で有効にする。コミット前に個人情報の検査、ruff、mypy、pytest を実行し、失敗したらコミットを止める（`store.py` を変えたときは slow テストも）。送信前には、これから送るコミットの個人情報を検査する
 - 秘密情報・危険パターンの検査：ruff の bandit 系ルール（S）と `tools/personal_info.py`（個人情報）。API キーの直書きはどちらでも止まらないことがあるので、自分で確かめる
 - 評価コマンド：なし

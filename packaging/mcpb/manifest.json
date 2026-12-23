@@ -1,0 +1,48 @@
+{
+  "manifest_version": "0.4",
+  "name": "ai-memory",
+  "display_name": "ai-memory",
+  "version": "0.1.0",
+  "description": "AI の記憶を、自分の PC の Markdown ファイルに残す",
+  "author": {
+    "name": "rei2452",
+    "url": "https://github.com/rei2452"
+  },
+  "homepage": "https://github.com/rei2452/ai-memory",
+  "license": "MIT",
+  "server": {
+    "type": "uv",
+    "entry_point": "main.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${__dirname}",
+        "--frozen",
+        "main.py"
+      ],
+      "env": {
+        "AI_MEMORY_DIR": "${user_config.memory_dir}"
+      }
+    }
+  },
+  "user_config": {
+    "memory_dir": {
+      "type": "directory",
+      "title": "記憶の保存場所",
+      "description": "Claude Code と記憶を共有するときは、同じ場所にする",
+      "default": "${HOME}/.ai-memory",
+      "required": true
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32"
+    ],
+    "runtimes": {
+      "python": ">=3.11"
+    }
+  },
+  "long_description": "会話で出てきた持ち物の型番、好み、決めたことを AI が保存し、新しいチャットでも思い出します。記憶は暗号化されず、そのまま読める文字で PC に残ります。AI が読んだ記憶は、会話の一部としてその AI のサービスに送られます。"
+}

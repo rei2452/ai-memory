@@ -1,0 +1,12 @@
+{
+  "name": "ai-memory",
+  "description": "AI の記憶を、自分の PC の Markdown ファイルに残す",
+  "owner": { "name": "rei2452" },
+  "plugins": [
+    {
+      "name": "ai-memory",
+      "source": "./",
+      "description": "持ち物・好み・決めたことを記憶し、新しいチャットでも使えるようにする"
+    }
+  ]
+}

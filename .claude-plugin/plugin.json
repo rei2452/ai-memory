@@ -1,0 +1,15 @@
+{
+  "name": "ai-memory",
+  "version": "0.1.0",
+  "description": "持ち物・好み・決めたことを記憶し、新しいチャットでも使えるようにする",
+  "author": { "name": "rei2452" },
+  "homepage": "https://github.com/rei2452/ai-memory",
+  "license": "MIT",
+  "mcpServers": {
+    "ai-memory": {
+      "command": "uv",
+      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "${CLAUDE_PLUGIN_ROOT}/main.py"],
+      "env": { "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv" }
+    }
+  }
+}

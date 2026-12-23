@@ -17,61 +17,41 @@ AI との会話で覚えておきたいこと（持ち物の型番、好み、�
 2. **読んだ記憶は、使っている AI のサービスに送られる**。ai-memory 自体は PC の外に通信しないが、AI が受け取った概要や記憶は、会話の一部としてその AI の提供元に送られる。送りたくないことは保存しない。
 3. **秘密情報の検査には見逃しがある**。パスワードやカード番号らしきものは保存を断るが、すべては見つけられない。
 
-## 準備
-必要なもの：Windows、[Python](https://www.python.org/) 3.11 以上、[Git](https://git-scm.com/)（記憶の履歴にも使う）。Mac と Linux では確認していない。
-
-PowerShell で、入れたいフォルダに移動してから実行する。
-```powershell
-git clone https://github.com/rei2452/ai-memory.git
-```
-```powershell
-cd ai-memory
-```
-```powershell
-py -3 -m venv .venv
-```
-```powershell
-.venv\Scripts\python -m pip install -e .
-```
-次を実行すると、登録に使う起動プログラムの場所が表示される。
-```powershell
-(Resolve-Path .venv\Scripts\python.exe).Path
-```
-
-## AI に登録する
-下の例の `C:\\tools\\ai-memory\\…` を、上で表示された場所に置き換える。JSON の中では `\` を `\\` と 2 つ書く。設定ファイルに `mcpServers` がまだなければ例をそのまま足し、すでにあればその中に `"ai-memory": { … }` の部分だけを足す。どちらも、前後の項目との間を `,` で区切る。
-
-### Claude Code（すべてのプロジェクトで使う）
-`%USERPROFILE%\.claude.json` のいちばん外側の `mcpServers` に追加し、Claude Code を開き直す。
-```json
-"mcpServers": {
-  "ai-memory": {
-    "type": "stdio",
-    "command": "C:\\tools\\ai-memory\\.venv\\Scripts\\python.exe",
-    "args": ["-m", "ai_memory"],
-    "env": {}
-  }
-}
-```
+## 入れ方
+Windows 用（Mac と Linux では確認していない）。使うアプリの方だけでよい。両方に入れても、記憶は同じ場所にたまる。
 
 ### Claude Desktop
-設定画面の「開発者」から設定ファイル（`claude_desktop_config.json`）を開き、`mcpServers` に追加して Claude Desktop を再起動する。
-```json
-"mcpServers": {
-  "ai-memory": {
-    "command": "C:\\tools\\ai-memory\\.venv\\Scripts\\python.exe",
-    "args": ["-m", "ai_memory"]
-  }
-}
-```
+1. [ai-memory.mcpb](https://github.com/rei2452/ai-memory/releases/latest/download/ai-memory.mcpb) をダウンロードする。
+2. ファイルをダブルクリックする（開かないときは、Claude Desktop の設定の「拡張機能」の画面にドラッグする）。
+3. 確認の画面で「インストール」を押す。必要な Python と部品は、Claude Desktop がこのときに自動で用意する（ネットにつながっている必要がある）。
 
-### 確かめる
+### Claude Code
+1. 部品を用意する道具 [uv](https://docs.astral.sh/uv/) を、PowerShell で入れる。[Git](https://git-scm.com/) も必要。
+   ```powershell
+   winget install astral-sh.uv
+   ```
+2. PowerShell を閉じて開き直してから、Claude Code を起動し直す（VS Code やデスクトップアプリで使うなら、そのアプリごと閉じて開き直す。開いたままだと uv が見つからない）。入力欄に次を順に打つ。
+   ```
+   /plugin marketplace add rei2452/ai-memory
+   ```
+   ```
+   /plugin install ai-memory@ai-memory
+   ```
+3. Claude Code をもう一度開き直す。最初の 1 回は Python と部品を取ってくるので、使えるまで数十秒かかることがある。つながらないときは `/mcp` からつなぎ直す。
+
+### Git について
+「前の版に戻す」には [Git](https://git-scm.com/) が要る（`winget install Git.Git`）。Claude Desktop では、なくても使い始められる。その場合は、保存のたびに「履歴を残せなかった」と出て、上書き前の中身は写しだけが残る。
+
+### 入ったか確かめる
 新しいチャットで「うちの洗濯機は AB-1234 だよ」と話し、AI が「記憶しました」と答えればよい。別の新しいチャットで「うちの洗濯機の型番は？」と聞くと、記憶から答える。
 
 同時に両方から使っても、同じ記憶フォルダを安全に共有できる（操作は 1 つずつ順に行う）。
 
 ## 記憶の場所
-既定は、ホームフォルダの下の `.ai-memory`（`C:\Users\<名前>\.ai-memory`）。最初に使ったときに作られる。変えるときは、登録の `env` に `AI_MEMORY_DIR` を書く。
+既定は、ホームフォルダの下の `.ai-memory`（`C:\Users\<名前>\.ai-memory`）。最初に使ったときに作られる。変えるときは、使うアプリの両方で同じ場所にする。
+- Claude Desktop：設定の「拡張機能」で ai-memory を開き、「記憶の保存場所」を選ぶ。
+- Claude Code：PowerShell で `setx AI_MEMORY_DIR "D:\my-memories"` を実行し、PowerShell（VS Code やデスクトップアプリで使うなら、そのアプリごと）を閉じて開き直してから、Claude Code を起動する。開いたままの画面から起動すると、前の場所に保存される。
+- 設定ファイルに自分で登録したとき（「開発に参加する」）は、`env` に書く。
 ```json
 "env": { "AI_MEMORY_DIR": "D:\\my-memories" }
 ```
@@ -89,11 +69,11 @@ py -3 -m venv .venv
 
 ## 記憶を見て直す画面
 ```powershell
-.venv\Scripts\python -m ai_memory.web
+uvx --python 3.11 --from https://github.com/rei2452/ai-memory/archive/refs/tags/v0.1.0.zip ai-memory-web
 ```
-- ai-memory を入れたフォルダで実行する。`AI_MEMORY_DIR` で場所を変えているときは、先に `$env:AI_MEMORY_DIR = "D:\my-memories"` を実行する。
+- uv が必要（`winget install astral-sh.uv`。入れた後は PowerShell を開き直す）。`AI_MEMORY_DIR` で場所を変えているときは、先に `$env:AI_MEMORY_DIR = "D:\my-memories"` を実行する。
 - 表示された URL（`http://127.0.0.1:8765/?t=...`）をブラウザで開く。分類ごとの一覧、検索、1 件の中身（つながり・被リンク・履歴）が見られる。
-- 自分の PC（127.0.0.1）からしか開けない。URL の `t=` は起動のたびに変わる合言葉で、これがないと開けない。ほかの人に渡さない。番号を変えるときは末尾に番号を付ける（例：`-m ai_memory.web 8800`）。
+- 自分の PC（127.0.0.1）からしか開けない。URL の `t=` は起動のたびに変わる合言葉で、これがないと開けない。ほかの人に渡さない。番号を変えるときは末尾に番号を付ける（例：`ai-memory-web 8800`）。
 - 1 件のページから「この記憶を直す」「アーカイブへ移す」、履歴の「この版に戻す」ができる。一覧の「＋ 新しい記憶」で新しく作れる。保存は AI からの保存と同じ検査（秘密情報、id の規則）とロックと履歴を通る。
 - 止めるときは Ctrl+C。
 
@@ -132,10 +112,7 @@ ai-memory はこの PC の中だけで動くので、これらの AI は記憶�
 
 ### 記憶を使ってもらう
 1. 記憶フォルダの `index.md`（概要）をメモ帳などで開き、中身をすべてコピーする。
-   概要は、Claude Code か Claude Desktop で記憶を使うたびに最新に作り直される。手でファイルを足した直後など、最新か不安なときは、次のコマンドで作り直してから開く（`AI_MEMORY_DIR` で場所を変えているときは、先に `$env:AI_MEMORY_DIR = "D:\my-memories"` を実行する）。
-   ```powershell
-   .venv\Scripts\python -c "from ai_memory.server import memory_dir_from_env as d; from ai_memory.store import MemoryStore; print(MemoryStore(d()).overview())"
-   ```
+   概要は、Claude Code か Claude Desktop で記憶を使うたびに最新に作り直される。手でファイルを足した直後は、どちらかで「記憶の概要を見せて」と頼んでから開く。
 2. 会話の最初に、次の一文を付けて貼る。
    ```
    以下は私についての記憶の概要です。質問に関係するものがあれば使って答えてください。
@@ -161,15 +138,59 @@ ai-memory はこの PC の中だけで動くので、これらの AI は記憶�
   形式が合わないファイルは、概要の末尾に「読めなかったファイル」として理由付きで表示される。
 
 ## 開発に参加する
+必要なもの：Python 3.11 以上と Git。PowerShell で、入れたいフォルダに移動してから実行する。
+```powershell
+git clone https://github.com/rei2452/ai-memory.git
+```
+```powershell
+cd ai-memory
+```
+```powershell
+py -3 -m venv .venv
+```
 ```powershell
 .venv\Scripts\python -m pip install -e ".[dev]"
 ```
+次を実行すると、登録に使う起動プログラムの場所が表示される。
+```powershell
+(Resolve-Path .venv\Scripts\ai-memory.exe).Path
+```
+
+### AI に登録する
+下の例の `C:\\tools\\ai-memory\\…` を、上で表示された場所に置き換える。JSON の中では `\` を `\\` と 2 つ書く。設定ファイルに `mcpServers` がまだなければ例をそのまま足し、すでにあればその中に `"ai-memory": { … }` の部分だけを足す。どちらも、前後の項目との間を `,` で区切る。
+
+**Claude Code（すべてのプロジェクトで使う）**：`%USERPROFILE%\.claude.json` のいちばん外側の `mcpServers` に追加し、Claude Code を開き直す。
+```json
+"mcpServers": {
+  "ai-memory": {
+    "type": "stdio",
+    "command": "C:\\tools\\ai-memory\\.venv\\Scripts\\ai-memory.exe",
+    "args": [],
+    "env": {}
+  }
+}
+```
+
+**Claude Desktop**：設定画面の「開発者」から設定ファイル（`claude_desktop_config.json`）を開き、`mcpServers` に追加して Claude Desktop を再起動する。
+```json
+"mcpServers": {
+  "ai-memory": {
+    "command": "C:\\tools\\ai-memory\\.venv\\Scripts\\ai-memory.exe"
+  }
+}
+```
+
+拡張機能やプラグインでも入れているときは、二重に動かないように片方を外す。画面は `.venv\Scripts\ai-memory-web` で開ける。
+
+### 自動チェック
 ```powershell
 & "$(Split-Path (Get-Command git).Source)\..\bin\sh.exe" .githooks/install
 ```
-- 2 つめのコマンドで、コミットと送信の前の自動チェックが有効になる（個人情報の検査、ruff、mypy、pytest）。Git Bash なら `sh .githooks/install`。
+- このコマンドで、コミットと送信の前の自動チェックが有効になる（個人情報の検査、ruff、mypy、pytest）。Git Bash なら `sh .githooks/install`。
 - 作成者のメールアドレスは、GitHub の非公開用アドレス（`…@users.noreply.github.com`）でないとコミットが止まる。
 - 自分の名前などを検査に加えるときは、1 行に 1 語ずつ書いたファイルをこのフォルダの外に置き、`git config personalinfo.words <ファイル>` で指す。
+- Claude Desktop 用の拡張ファイルは `.venv\Scripts\python tools\build_mcpb.py` で `dist` に作る（最後のコミットの中身から作る）。GitHub の Releases に `ai-memory.mcpb` の名前で置く。
+- 版を上げるときは、`pyproject.toml`、`packaging/mcpb/manifest.json`、`.claude-plugin/plugin.json`、この README の画面のコマンドの版をそろえ、`uv lock` を実行する。公開するときは `v0.1.0` の形のタグを付ける。
 - テストやモジュールの決まりは [CLAUDE.md](CLAUDE.md) にある。
 
 ## ライセンス

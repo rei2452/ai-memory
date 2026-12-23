@@ -9,6 +9,6 @@ PY=".venv/Scripts/python"
 echo "[pre-commit] ruff"
 "$PY" -m ruff check .
 echo "[pre-commit] mypy"
-"$PY" -m mypy tools src tests
+"$PY" -m mypy tools src tests main.py
 echo "[pre-commit] pytest"
 "$PY" tools/run_tests.py --staged
