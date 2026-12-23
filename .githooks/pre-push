@@ -1,0 +1,3 @@
+#!/bin/sh
+# これから送るコミットとタグに個人情報があれば、送信を止める。
+exec "$(dirname "$0")/personal-info" push "$2"

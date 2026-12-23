@@ -1,0 +1,3 @@
+#!/bin/sh
+# コミットの説明文に個人情報があれば、コミットを止める。
+exec "$(dirname "$0")/personal-info" message "$1"

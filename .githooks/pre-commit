@@ -1,0 +1,14 @@
+#!/bin/sh
+# コミット前の検査。1 つでも失敗したらコミットを止める。
+# 有効にする：sh .githooks/install
+set -e
+"$(dirname "$0")/personal-info" staged
+
+PY=".venv/Scripts/python"
+[ -x "$PY" ] || PY=".venv/bin/python"
+echo "[pre-commit] ruff"
+"$PY" -m ruff check .
+echo "[pre-commit] mypy"
+"$PY" -m mypy tools tests
+echo "[pre-commit] pytest"
+"$PY" -m pytest -q

@@ -1,0 +1,12 @@
+#!/bin/sh
+# 個人情報の検査を呼ぶ。ほかのフックから使う。
+# 調べるのは今いるリポジトリ。プログラムと Python は、このフックのあるフォルダから探す。
+ROOT="$(cd "$(dirname "$0")/.." && pwd)" || exit 2
+PY="$ROOT/.venv/Scripts/python"
+[ -x "$PY" ] || PY="$ROOT/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+  echo "[個人情報の検査] 検査できないので止めました：$ROOT に .venv がありません" >&2
+  exit 2
+fi
+# 表示の出る先は git の操作によって違うので、標準エラーにそろえる
+exec "$PY" "$ROOT/tools/personal_info.py" "$@" >&2
