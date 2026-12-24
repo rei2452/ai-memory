@@ -22,7 +22,7 @@ Windows 用（Mac と Linux では確認していない）。使うアプリの�
 
 ### Claude Desktop
 1. [ai-memory.mcpb](https://github.com/rei2452/ai-memory/releases/latest/download/ai-memory.mcpb) をダウンロードする。
-2. ファイルをダブルクリックする（開かないときは、Claude Desktop の設定の「拡張機能」の画面にドラッグする）。
+2. Claude Desktop の設定で「拡張機能」を開き、「拡張機能をインストール…」からダウンロードしたファイルを選ぶ（ボタンが見当たらないときは、同じ画面の「詳細設定」の中を探す）。
 3. 確認の画面で「インストール」を押す。必要な Python と部品は、Claude Desktop がこのときに自動で用意する（ネットにつながっている必要がある）。
 
 ### Claude Code
