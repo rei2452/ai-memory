@@ -142,6 +142,85 @@ def test_lock_timeout_gives_store_error(tmp_path: Path) -> None:
             pass
 
 
+def _try_byte(fd: int, byte: int) -> bool:
+    """.lock の 1 バイトをロックしてみる。ほかが持っていたら False。Windows 以外では飛ばす。"""
+    if sys.platform != "win32":
+        pytest.skip("順番待ちは Windows だけ")
+    import msvcrt
+
+    os.lseek(fd, byte, os.SEEK_SET)
+    try:
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    except OSError:
+        return False
+    return True
+
+
+def _free_byte(fd: int, byte: int) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        os.lseek(fd, byte, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+def test_waiting_side_goes_before_latecomer(tmp_path: Path) -> None:
+    """待っている側が「次の番」を持ち、後から来た側より必ず先に取れる。"""
+    path = tmp_path / ".lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    order: list[str] = []
+
+    def take(name: str) -> None:
+        with _ProcessLock(path).hold():
+            order.append(name)
+
+    threads = [threading.Thread(target=take, args=(n,)) for n in ("待つ側", "後から来た側")]
+    try:
+        assert _try_byte(fd, 0)  # 本体を使用中にしておく
+        threads[0].start()
+        deadline = time.monotonic() + 10
+        while _try_byte(fd, 1):  # 待つ側が「次の番」を取るまで待つ
+            _free_byte(fd, 1)
+            assert time.monotonic() < deadline, "待っている側が「次の番」を取らない"
+            time.sleep(0.01)
+        threads[1].start()
+        time.sleep(0.1)
+        assert order == []
+        _free_byte(fd, 0)
+    finally:
+        os.close(fd)  # 途中で落ちても、ロックを外してスレッドを終わらせる
+        for t in threads:
+            if t.ident is not None:
+                t.join(timeout=30)
+    assert order == ["待つ側", "後から来た側"]
+
+
+def test_waiter_that_gave_up_does_not_block_others(tmp_path: Path) -> None:
+    """待ちきれずにやめた後も、「次の番」が残らず、ほかの操作がロックを取れる。"""
+    path = tmp_path / ".lock"
+    with _ProcessLock(path).hold(), pytest.raises(MemoryStoreError, match="少し待って"):
+        with _ProcessLock(path, timeout=0.1).hold():
+            pass
+    with _ProcessLock(path, timeout=1).hold():
+        pass
+
+
+def test_lock_excludes_older_version(tmp_path: Path) -> None:
+    """先頭の 1 バイトだけをロックする前の版が動いていても、同時には入れない。"""
+    path = tmp_path / ".lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    try:
+        assert _try_byte(fd, 0)
+        with pytest.raises(MemoryStoreError), _ProcessLock(path, timeout=0.1).hold():
+            pass
+        _free_byte(fd, 0)
+        with _ProcessLock(path, timeout=1).hold():
+            assert not _try_byte(fd, 0)
+            assert _try_byte(fd, 1)  # 取れた後は「次の番」を次の人に渡している
+    finally:
+        os.close(fd)
+
+
 def test_lock_fails_fast_on_unexpected_os_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

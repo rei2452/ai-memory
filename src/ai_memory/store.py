@@ -60,6 +60,9 @@ LOCK_FILE = ".lock"
 # なので、30 秒待っても取れないのは、ほかのプロセスが止まっているなどの異常とみなす。
 # 待つ間は MCP サーバーの応答も止まるが、異常時だけなので許容する。
 LOCK_TIMEOUT = 30.0
+# .lock の中でロックする場所。本体の場所は変えない（前の版と同時に動いても、排他が効くように）
+_LOCK_BYTE = 0
+_NEXT_BYTE = 1  # 「次の番」の印。待っている 1 つだけが持つ
 # ロックの取り合い（ほかのプロセスが持っている）を表す errno。これ以外の OSError はすぐ失敗にする
 _LOCK_BUSY_ERRNOS = frozenset(
     {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, getattr(errno, "EDEADLOCK", errno.EDEADLK)}
@@ -316,20 +319,37 @@ class _ProcessLock:
     def _acquire(self) -> int:
         fd = _retry_on_permission_error(lambda: os.open(self.path, os.O_RDWR | os.O_CREAT))
         deadline = time.monotonic() + self.timeout
+        try:
+            if sys.platform == "win32":
+                # 先に「次の番」を取ってから本体を待つ。手放した相手がすぐ取り直そうとしても、
+                # 「次の番」を待つことになるので、「次の番」を持つ側が先に進める。
+                # 3 つ以上が待つとき、「次の番」を取る順は決まっていない
+                self._wait(fd, _NEXT_BYTE, deadline)
+                try:
+                    self._wait(fd, _LOCK_BYTE, deadline)
+                finally:
+                    self._unlock(fd, _NEXT_BYTE)
+            else:
+                self._wait(fd, _LOCK_BYTE, deadline)
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    @staticmethod
+    def _wait(fd: int, byte: int, deadline: float) -> None:
         while True:
             try:
                 if sys.platform == "win32":
-                    os.lseek(fd, 0, os.SEEK_SET)
+                    os.lseek(fd, byte, os.SEEK_SET)
                     msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                 else:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return fd
+                return
             except OSError as e:
                 if e.errno not in _LOCK_BUSY_ERRNOS:
-                    os.close(fd)
                     raise
                 if time.monotonic() >= deadline:
-                    os.close(fd)
                     raise MemoryStoreError(
                         "ほかの操作が終わらないため、記憶フォルダを使えません。少し待って"
                         "やり直してください"
@@ -337,13 +357,16 @@ class _ProcessLock:
                 time.sleep(0.005)
 
     @staticmethod
-    def _release(fd: int) -> None:
+    def _unlock(fd: int, byte: int) -> None:
+        if sys.platform == "win32":
+            os.lseek(fd, byte, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+
+    def _release(self, fd: int) -> None:
         try:
-            if sys.platform == "win32":
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+            self._unlock(fd, _LOCK_BYTE)
         finally:
             os.close(fd)
 
@@ -944,14 +967,18 @@ class MemoryStore:
     def _record_hand_edit(self, memory_id: str, operation: str) -> str | None:
         """最後の履歴の後に手で書いた中身を、操作の前に履歴へ残す。残せないときは理由を返す。"""
         try:
-            if self._history.has_changes(self._rel_path(memory_id)):
-                self._history.commit(f"before-{operation} {memory_id}")
+            rel = self._rel_path(memory_id)
+            _retry_on_permission_error(
+                lambda: self._history.keep(rel, f"before-{operation} {memory_id}")
+            )
         except (HistoryError, OSError) as e:
             return str(e)
         return None
 
     def _rel_path(self, memory_id: str) -> str:
-        return self._path_of(memory_id).relative_to(self.root).as_posix()
+        """履歴で使う名前。ディスク上の大文字小文字に合わせず、いつも id のとおりにする。"""
+        self._path_of(memory_id)  # id の形と、記憶フォルダの外でないことを確かめる
+        return f"{memory_id}.md"
 
     def history(self, memory_id: str) -> list[HistoryEntry]:
         """記憶 1 件の変更の一覧を新しい順に返す。消した記憶も id で引ける。"""

@@ -374,7 +374,7 @@ def test_save_without_hand_edit_adds_no_extra_version(store: MemoryStore) -> Non
     assert [e.operation for e in store.history(MID)] == ["保存", "保存"]
 
 
-@pytest.mark.parametrize("failure", ["no git", "prepare", "commit", "ignored"])
+@pytest.mark.parametrize("failure", ["no git", "time out", "prepare", "commit", "ignored"])
 def test_save_keeps_a_copy_when_history_is_unavailable(
     store: MemoryStore, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
@@ -394,6 +394,8 @@ def test_save_keeps_a_copy_when_history_is_unavailable(
 
     if failure == "no git":
         monkeypatch.setenv("PATH", "")
+    elif failure == "time out":
+        monkeypatch.setattr(History.start_operation, "__defaults__", (0.0,))
     elif not ignored:
         name = "ensure_repo" if failure == "prepare" else "commit"
         monkeypatch.setattr(store._history, name, broken)  # noqa: SLF001
@@ -486,3 +488,178 @@ def test_memory_named_index_is_in_history(
     if old_folder:
         assert ignore.read_bytes().decode().split(newline) == [
             ".lock", ".vectors.json", "/index.md", ".tmp-*", "my-index.md", ""]
+
+
+@pytest.mark.parametrize("operation", ["save", "restore", "delete"])
+def test_hand_edit_is_kept_after_changing_only_letter_case(
+    store: MemoryStore, operation: str
+) -> None:
+    """Hand.md を hand.md に直して書き換えた中身も、履歴に残って戻せる。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    if operation == "restore":  # 戻す先の版を作っておく
+        store.save(title="t", category="knowledge", summary="前", memory_id="knowledge/hand")
+        store.delete("knowledge/hand")
+    folder = store.root / "knowledge"
+    text = (folder / "a.md").read_text(encoding="utf-8")
+    (folder / "Hand.md").write_text(text, encoding="utf-8", newline="\n")
+    _save(store, "別の記憶")  # Hand.md の名前で履歴に入る
+    (folder / "Hand.md").rename(folder / "hand.md")
+    (folder / "hand.md").write_text(
+        text.replace("最初", "手で直した"), encoding="utf-8", newline="\n")
+    if operation == "save":
+        store.save(title="t", category="knowledge", summary="AI", memory_id="knowledge/hand")
+    elif operation == "restore":
+        store.restore("knowledge/hand", 1)
+        assert store.read("knowledge/hand").summary == "前"
+    else:
+        store.delete("knowledge/hand")
+    entries = store.history("knowledge/hand")
+    kept = next(e for e in entries if e.operation.endswith("前に記録）"))
+    store.restore("knowledge/hand", kept.version)
+    assert store.read("knowledge/hand").summary == "手で直した"
+
+
+def test_deleted_hand_edit_can_be_restored_after_capitalizing_name(store: MemoryStore) -> None:
+    """hand.md を Hand.md に変えて書き換えた中身も、削除の後に戻せる。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/hand")
+    folder = store.root / "knowledge"
+    text = (folder / "hand.md").read_text(encoding="utf-8")
+    (folder / "hand.md").rename(folder / "Hand.md")
+    (folder / "Hand.md").write_text(
+        text.replace("最初", "手で直した"), encoding="utf-8", newline="\n")
+    store.delete("knowledge/hand")
+    assert [e.exists for e in store.history("knowledge/hand")] == [False, True, True]
+    store.restore("knowledge/hand", 2)
+    assert store.read("knowledge/hand").summary == "手で直した"
+
+
+def test_renamed_category_folder_does_not_pile_up_copies(store: MemoryStore) -> None:
+    """分類フォルダの大文字小文字を手で変えても、履歴が続き、保存のたびに写しが増えない。"""
+    for name in ("a", "b"):
+        store.save(title="t", category="knowledge", summary="最初", memory_id=f"knowledge/{name}")
+    (store.root / "knowledge").rename(store.root / "Knowledge")
+    for summary in ("二番目", "三番目"):
+        saved = store.save(
+            title="t", category="knowledge", summary=summary, memory_id="knowledge/a")
+        assert (saved.history_error, saved.kept_copy) == (None, None)
+    assert len(store.history("knowledge/a")) == 3
+    assert len(store.history("knowledge/b")) == 1
+
+
+def _rewrite(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+
+def test_memory_added_to_capitalized_category_folder_keeps_history(store: MemoryStore) -> None:
+    """git に Knowledge/d.md の名前で入った記憶も、履歴を引けて、手書きの版に戻せる。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    (store.root / "knowledge").rename(store.root / "Knowledge")
+    store.delete("knowledge/a")
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/d")
+    _rewrite(store.root / "knowledge" / "d.md", "最初", "手で直した")
+    store.delete("knowledge/d")
+    assert [e.exists for e in store.history("knowledge/d")] == [False, True, True]
+    store.restore("knowledge/d", 2)
+    assert store.read("knowledge/d").summary == "手で直した"
+    for summary in ("二番目", "三番目"):
+        saved = store.save(
+            title="t", category="knowledge", summary=summary, memory_id="knowledge/d")
+        assert (saved.history_error, saved.kept_copy) == (None, None)
+
+
+@pytest.mark.parametrize("name", ["Knowledge/hand.md", "knowledge/Hand.md"])
+def test_capitalized_file_from_before_the_history_can_be_restored(
+    store: MemoryStore, name: str
+) -> None:
+    """履歴を始める前から大文字まじりの名前で置いてあった記憶も、最初の版に戻せる。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/hand")
+    text = (store.root / "knowledge" / "hand.md").read_text(encoding="utf-8")
+    root = store.root.parent / "other"
+    (root / name).parent.mkdir(parents=True)
+    (root / name).write_text(text, encoding="utf-8", newline="\n")
+    other = MemoryStore(root)
+    other.save(title="t", category="profile", summary="別", memory_id="profile/x")
+    _rewrite(root / name, "最初", "手で直した")
+    other.delete("knowledge/hand")
+    assert [e.exists for e in other.history("knowledge/hand")] == [False, True, True]
+    other.restore("knowledge/hand", 1)
+    assert other.read("knowledge/hand").summary == "最初"
+
+
+def test_renamed_by_git_mv_is_not_shown_as_deleted(store: MemoryStore) -> None:
+    """名前の削除と追加が並ぶコミットも、中身のある版として戻せる。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    git = History(store.root)
+    for old, new in (("a.md", "A.md"), ("A.md", "a.md")):  # 削除が先に並ぶ向きと、後に並ぶ向き
+        git._run("mv", f"knowledge/{old}", f"knowledge/{new}")  # noqa: SLF001
+        git._run("commit", "-q", "-m", "rename")  # noqa: SLF001
+    assert [e.exists for e in store.history("knowledge/a")] == [True, True, True]
+
+
+def test_two_names_in_one_commit_do_not_hide_a_hand_edit(store: MemoryStore) -> None:
+    """Hand.md と hand.md が両方とも git にあっても、戻せない中身を「残っている」とみなさない。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/hand")
+    path = store.root / "knowledge" / "hand.md"
+    _rewrite(path, "最初", "手で直した")
+    git = History(store.root)
+    blob = git._run("hash-object", "-w", str(path)).stdout.decode().strip()  # noqa: SLF001
+    git._run(  # noqa: SLF001
+        "update-index", "--add", "--cacheinfo", f"100644,{blob},knowledge/Hand.md")
+    git._run("commit", "-q", "-m", "two names")  # noqa: SLF001
+    saved = store.save(title="t", category="knowledge", summary="AI", memory_id="knowledge/hand")
+    kept = next(
+        (e for e in store.history("knowledge/hand") if e.operation.endswith("前に記録）")), None)
+    if kept is None:  # 履歴に残せないときは、写しが残る
+        assert saved.kept_copy is not None
+        assert "手で直した" in (store.root / saved.kept_copy).read_text(encoding="utf-8")
+    else:
+        store.restore("knowledge/hand", kept.version)
+        assert store.read("knowledge/hand").summary == "手で直した"
+
+
+def test_file_opened_by_another_app_for_a_moment_makes_no_copy(
+    store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ウイルス対策などが一瞬だけファイルを開いていても、余分な写しを作らない。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    real = History._is_kept  # noqa: SLF001
+    calls: list[str] = []
+
+    def busy_once(self: History, rel_path: str) -> bool:
+        calls.append(rel_path)
+        if len(calls) == 1:
+            raise PermissionError("busy")
+        return real(self, rel_path)
+
+    monkeypatch.setattr(History, "_is_kept", busy_once)
+    saved = store.save(title="t", category="knowledge", summary="AI", memory_id="knowledge/a")
+    assert len(calls) == 2 and saved.kept_copy is None
+
+
+def test_works_in_a_sha256_repository(tmp_path: Path) -> None:
+    """中身の番号が SHA-256 の git（Git 3.0 からの既定の予定）でも、履歴を残して戻せる。"""
+    root = tmp_path / "sha256"
+    root.mkdir()
+    _git(root, "init", "-q", "--object-format=sha256")
+    store = MemoryStore(root)
+    for summary in ("最初", "二番目", "三番目"):
+        saved = store.save(
+            title="t", category="knowledge", summary=summary, memory_id="knowledge/a")
+        assert (saved.history_error, saved.kept_copy) == (None, None)
+    store.restore("knowledge/a", 1)
+    assert store.read("knowledge/a").summary == "最初"
+
+
+def test_save_keeps_a_copy_when_git_reports_no_change(store: MemoryStore) -> None:
+    """分類フォルダの中に別の .git があり、git が変更を知らせないときも、写しを残す。"""
+    store.save(title="t", category="knowledge", summary="最初", memory_id="knowledge/a")
+    text = (store.root / "knowledge" / "a.md").read_text(encoding="utf-8")
+    folder = store.root / "project"
+    folder.mkdir(exist_ok=True)
+    _git(folder, "init", "-q")
+    (folder / "b.md").write_text(text, encoding="utf-8", newline="\n")
+    saved = store.save(title="t", category="project", summary="AI", memory_id="project/b")
+    assert saved.kept_copy == "_archive/project/b.md"
+    assert (store.root / saved.kept_copy).read_text(encoding="utf-8") == text

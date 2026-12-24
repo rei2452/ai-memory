@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import re
 import shutil
@@ -177,7 +178,11 @@ class History:
 
     # ---- 読み出し ----
     def log(self, rel_path: str) -> list[Commit]:
-        """rel_path（記憶フォルダからの相対パス）を変えたコミットを、新しい順に返す。"""
+        """rel_path（記憶フォルダからの相対パス）を変えたコミットを、新しい順に返す。
+
+        大文字小文字だけが違う名前（手で Hand.md に変えたなど）で記録された版も、同じ記憶として
+        扱う。Windows では同じファイルを指すため。
+        """
         self.ensure_repo()
         proc = self._run(
             "log",
@@ -186,36 +191,64 @@ class History:
             "--date=format-local:%Y-%m-%d %H:%M:%S",
             "--name-status",
             "--",
-            rel_path,
+            f":(icase){rel_path}",
         )
         commits: list[Commit] = []
-        header: list[str] | None = None
-        for line in proc.stdout.decode("utf-8", "replace").splitlines():
-            if line.startswith(_SEP):
-                header = line.split(_SEP)[1:]
-            elif line.strip() and header is not None:
-                status = line.split("\t", 1)[0][:1]
-                commits.append(Commit(header[0], header[1], header[2], status))
-                header = None
+        for chunk in proc.stdout.decode("utf-8", "replace").split(f"\n{_SEP}"):
+            head, *rest = chunk.lstrip("\n").removeprefix(_SEP).split("\n")
+            statuses = [x[:1] for x in rest if "\t" in x]
+            if statuses:
+                sha, when, subject = head.split(_SEP, 2)
+                # 名前を変えたコミットには、前の名前の削除（D）と新しい名前の追加が並ぶ
+                status = next((s for s in statuses if s != "D"), "D")
+                commits.append(Commit(sha, when, subject, status))
         return commits
 
-    def has_changes(self, rel_path: str) -> bool:
-        """rel_path に、まだ履歴に入っていない変更（手で書いた中身など）があるか。
+    def keep(self, rel_path: str, message: str) -> None:
+        """rel_path の今の中身（手で書いた中身など）を履歴に残す。もう残っていれば何もしない。
 
-        .gitignore で外れていて、コミットしても履歴に入らないときは HistoryError。
+        git status が「変更なし」と答えても、履歴に入っていないことがある（.gitignore で外れて
+        いる、名前の大文字小文字だけを変えた、など）。そこで履歴の中身と今のファイルを直接
+        比べ、コミットの後にも確かめる。残ったと確かめられなければ HistoryError。
         """
         self.ensure_repo()
-        out = self._run(
-            "status", "--porcelain", "--untracked-files=all", "--ignored", "--", rel_path
-        ).stdout
-        if out.startswith(b"!!"):
-            raise HistoryError(".gitignore の設定で履歴から外れています")
-        return bool(out.strip())
+        if self._is_kept(rel_path):
+            return
+        self.commit(message)
+        if not self._is_kept(rel_path):
+            raise HistoryError("コミットしても履歴に入りません（.gitignore で外れているなど）")
+
+    def _is_kept(self, rel_path: str) -> bool:
+        """最後のコミットの rel_path が、今のファイルと同じか（どちらにもなければ同じとみなす）。"""
+        kept = self._blobs("HEAD", rel_path)  # 先頭が、show で取り出せるもの
+        try:
+            now = (self.root / rel_path).read_bytes()
+        except FileNotFoundError:
+            return not kept
+        if not kept:
+            return False
+        blob = b"blob %d\0" % len(now) + now  # git が中身の番号を決める方法と同じ
+        # 番号の形式はフォルダごとに違う（今の git は SHA-1、Git 3.0 からは SHA-256 が既定の予定）
+        name = "sha256" if len(kept[0]) == 64 else "sha1"
+        return hashlib.new(name, blob, usedforsecurity=False).hexdigest() == kept[0]
+
+    def _blobs(self, sha: str, rel_path: str) -> list[str]:
+        """コミット sha にある rel_path の中身の番号。名前の大文字小文字は区別しない（log と同じ）。
+
+        大文字小文字だけが違う名前が並んでいるときは、rel_path と同じ名前のものを先にする。
+        """
+        listed = self._run("ls-tree", "-r", "-z", sha).stdout.decode("utf-8", "replace")
+        rows = [row.split("\t", 1) for row in listed.split("\0") if row]
+        found = [(name, info.split()[2]) for info, name in rows if name.lower() == rel_path.lower()]
+        return [blob for _, blob in sorted(found, key=lambda f: f[0] != rel_path)]
 
     def show(self, sha: str, rel_path: str) -> bytes:
         """コミット sha の時点の rel_path の中身を返す。"""
         self.ensure_repo()
-        return self._run("show", f"{sha}:{rel_path}").stdout
+        blobs = self._blobs(sha, rel_path)
+        if not blobs:
+            raise HistoryError(f"この版に {rel_path} がありません")
+        return self._run("cat-file", "blob", blobs[0]).stdout
 
     def remotes(self) -> list[str]:
         """設定されているリモートの名前（ふつうは空）。"""
