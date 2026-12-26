@@ -2,430 +2,525 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta name="design" content="seihin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ai-memory のしくみ</title>
+<meta name="description" content="AI との会話で覚えておきたいことを、自分の PC のファイルに残すツール ai-memory の紹介">
+<title>ai-memory：AI の記憶を、手元のファイルに</title>
 <style>
-  :root {
-    --ink:#1f2328; --sub:#59636e; --line:#d8dee4; --bg:#ffffff; --bg2:#f6f8fa;
-    --flow:#0969da; --flow-bg:#ddf4ff; --file:#1a7f37; --file-bg:#dafbe1; --warn:#9a6700; --warn-bg:#fff8c5;
-    --radius:12px;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: 24px; }
-  body { margin:0; color:var(--ink); background:var(--bg2); font-family:"Yu Gothic UI","Meiryo",sans-serif; font-size:16px; line-height:1.85; }
-  a { color: var(--flow); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  code { font-family: Consolas,"MS Gothic",monospace; font-size: .9em; background: var(--bg2); border:1px solid var(--line); padding: 0 6px; border-radius: 6px; }
+:root{color-scheme:light;--y:#ffd60a;--k:#161616;--w:#fffdf6;--g:#5d5d5d;
+  --num:Bahnschrift,"Yu Gothic UI",sans-serif;--e:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.3,1.6,.5,1)}
+*,::before,::after{box-sizing:border-box}*{min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:3.5rem}
+body{margin:0;background:var(--w);color:var(--k);font:500 1.05rem/1.9 "Yu Gothic Medium","Yu Gothic",Meiryo,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Yu Gothic",Meiryo,sans-serif;font-weight:700;margin:0;line-height:1.2;word-break:auto-phrase}
+h1{font-size:clamp(2.2rem,10vw,9rem)}
+h2{font-size:clamp(2.3rem,5.2vw,5.4rem)}
+p{margin:0}ul{list-style:none;margin:0;padding:0}
+a{color:inherit;text-underline-offset:.3em}
+button{font:inherit;color:inherit;cursor:pointer;border-radius:0}
+:focus-visible{outline:3px solid var(--k);outline-offset:4px}
+.dark :focus-visible{outline-color:var(--y)}
+.wrap{max-width:84rem;margin:auto;padding:0 clamp(1.2rem,4vw,3.5rem)}
+.no{font:700 1.3rem/1 var(--num);display:block;margin-bottom:1.2rem}
+.copy p{font-size:clamp(1.05rem,1.5vw,1.35rem);font-weight:700;line-height:1.9;margin-top:1.8rem;max-width:27rem}
+.copy .try{font-size:.95rem;margin-top:1.4rem;display:flex;gap:.6rem;align-items:center}
+.try::before{content:"";width:.9rem;height:.9rem;background:currentColor;border-radius:50%;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{scale:.45}}
+.txt{background:none;border:0;padding:0;font-weight:700;text-decoration:underline;text-underline-offset:.3em}
 
-  /* レイアウト：左に目次、右に本文 */
-  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
-  nav { position: sticky; top: 24px; align-self: start; }
-  nav .label { font-size: 13px; color: var(--sub); margin: 0 0 8px 12px; }
-  nav ol { list-style: none; margin: 0; padding: 0; counter-reset: n; }
-  nav li a { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: 8px; color: var(--ink); font-size: 14px; line-height: 1.5; }
-  nav li a::before { counter-increment: n; content: counter(n); color: var(--sub); font-size: 12px; min-width: 14px; }
-  nav li a:hover { background: #eaeef2; text-decoration: none; }
-  nav li a.active { background: var(--flow-bg); color: var(--flow); font-weight: 600; }
-  nav li a.active::before { color: var(--flow); }
+/* 上の帯 */
+#sub{position:fixed;inset:0 0 auto;z-index:9;background:var(--w);display:flex;align-items:center;gap:1.6rem;padding:.7rem clamp(1.2rem,4vw,3.5rem);border-bottom:3px solid var(--k)}
+#sub b{font:700 1.25rem/1 var(--num);margin-right:auto}
+#sub span{display:flex;gap:1.5rem}
+#sub a{text-decoration:none;font-size:.95rem;font-weight:700}
+#sub span a{background:linear-gradient(var(--k) 0 0) 0 100%/0 3px no-repeat;transition:background-size .25s var(--e)}
+#sub span a:hover{background-size:100% 3px}
+#sub .cta{background:var(--k);color:var(--y);padding:.3rem 1.1rem;transition:scale .2s var(--spring)}
+#sub .cta:hover{scale:1.08}
 
-  main { min-width: 0; }
-  section { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 32px 36px; margin-bottom: 24px; }
-  h1 { font-size: 30px; line-height: 1.4; margin: 0 0 8px; }
-  h2 { font-size: 22px; line-height: 1.5; margin: 0 0 6px; }
-  h3 { font-size: 17px; margin: 28px 0 10px; }
-  .kicker { font-size: 13px; color: var(--sub); margin: 0 0 4px; }
-  .lead { color: var(--sub); margin: 0 0 20px; }
-  p { margin: 10px 0; }
+/* 冒頭 */
+.hero{min-height:100vh;background:var(--y);position:relative;overflow:hidden;display:grid;align-content:end;padding:8rem 0 4.5rem}
+.hero .top{position:absolute;left:0;right:0;top:4.6rem;font-size:.9rem;font-weight:700}
+.kicker{font:700 1.5rem/1 var(--num);margin-bottom:1.2rem}
+.lead{font-size:clamp(1.05rem,1.6vw,1.4rem);font-weight:700;max-width:35rem;margin-top:2rem}
+.ch{display:inline-block;animation:rise .85s var(--e) both;animation-delay:calc(var(--n)*55ms + .15s);transition:translate .25s var(--spring)}
+.ch:hover{translate:0 -.12em}
+@keyframes rise{from{transform:translateY(105%) rotate(8deg);opacity:0}}
+.sheet{position:absolute;width:var(--sz);aspect-ratio:3/4;background:var(--w);border:0;clip-path:polygon(0 0,76% 0,100% 18%,100% 100%,0 100%);padding:calc(var(--sz)*.3) calc(var(--sz)*.14) 0;
+  transform:translate3d(calc(var(--mx,0)*var(--d)*1px),calc(var(--my,0)*var(--d)*1px),0) rotate(var(--r));
+  transition:transform .6s var(--e),scale .3s var(--spring);animation:float var(--t,6s) ease-in-out infinite alternate}
+.sheet:hover{scale:1.12}
+.sheet.spin{animation:spin .7s var(--e)}
+.sheet i{display:block;height:calc(var(--sz)*.06);margin-bottom:calc(var(--sz)*.1);background:var(--k)}
+.sheet i:nth-child(2){width:70%}.sheet i:nth-child(3){width:86%}.sheet i:nth-child(4){width:48%}
+@keyframes float{to{translate:0 -22px}}
+@keyframes spin{to{rotate:360deg}}
 
-  /* 冒頭の 3 つの要点 */
-  .points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 24px; }
-  .point { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; background: var(--bg); }
-  .point b { display: block; font-size: 16px; margin-bottom: 4px; }
-  .point span { color: var(--sub); font-size: 14px; line-height: 1.7; display: block; }
-  .point .num { display:inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--flow-bg); color: var(--flow); font-weight: 700; font-size: 14px; align-items: center; justify-content: center; margin-bottom: 8px; }
+/* 流れる帯 */
+.mq{background:var(--k);color:var(--y);display:flex;overflow:hidden;padding:1.1rem 0;white-space:nowrap}
+.mq div{flex:none;display:flex;gap:3rem;padding-right:3rem;animation:mq 24s linear infinite;font:700 clamp(1.5rem,3.4vw,2.8rem)/1.3 "Yu Gothic",Meiryo,sans-serif}
+.mq:hover div{animation-play-state:paused}
+@keyframes mq{to{transform:translateX(-100%)}}
 
-  /* 図 */
-  figure { margin: 20px 0 8px; }
-  figure .canvas { border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: var(--bg); }
-  figcaption { color: var(--sub); font-size: 13px; margin-top: 8px; }
-  svg { width: 100%; height: auto; display: block; }
-  svg text { font-family:"Yu Gothic UI","Meiryo",sans-serif; fill: var(--ink); }
+/* 場面 */
+.scene{min-height:92vh;display:grid;grid-template-columns:1fr 1fr;gap:5vw;align-items:center;padding:6rem clamp(1.2rem,4vw,3.5rem);max-width:90rem;margin:auto}
+.band{background:var(--k);color:var(--w)}.band.yel{background:var(--y);color:var(--k)}
+.stage{position:relative}
 
-  /* 手順（縦のステップ） */
-  .steps { list-style: none; margin: 20px 0 0; padding: 0; position: relative; }
-  .steps li { position: relative; padding: 0 0 22px 56px; }
-  .steps li::before { content: ""; position: absolute; left: 17px; top: 36px; bottom: 0; width: 2px; background: var(--line); }
-  .steps li:last-child::before { display: none; }
-  .steps .n { position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--flow); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
-  .steps .who { display: inline-block; font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 999px; padding: 0 10px; margin-bottom: 4px; line-height: 1.8; }
-  .steps .title { font-weight: 600; display: block; }
-  .steps .desc { color: var(--sub); font-size: 15px; display: block; }
-  .say { display: block; margin-top: 6px; padding: 8px 12px; border-radius: 8px; background: var(--bg2); font-size: 15px; }
+/* 1 覚える */
+.memos{display:grid;gap:1.5rem}
+.memo{display:flex;align-items:center;gap:1.1rem;width:100%;min-height:4.6rem;text-align:left;border:0;background:var(--y);padding:.6rem 1.6rem;border-radius:3rem;
+  transform:translate(var(--sx),var(--sy)) rotate(var(--r));transition:transform .6s var(--spring),border-radius .5s var(--e)}
+.memo:hover:not(.saved){transform:translate(var(--sx),var(--sy)) rotate(0deg) scale(1.05)}
+.memo.saved{border-radius:0;transform:none;cursor:default}
+.memo::before{content:"";flex:none;width:1.3rem;aspect-ratio:3/4;background:var(--k);clip-path:polygon(0 0,66% 0,100% 26%,100% 100%,0 100%);scale:0;transition:scale .4s var(--spring) .15s}
+.memo.saved::before{scale:1}
+.memo b{font-size:clamp(1.05rem,1.7vw,1.6rem);line-height:1.4;white-space:nowrap}
+.memo code{margin-left:auto;font:.9rem Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .4s .2s}
+.memo.saved code{opacity:1}
+.count{margin-top:1.4rem;font-weight:700;display:flex;gap:1.4rem;flex-wrap:wrap;align-items:center}
 
-  /* カード */
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 16px 0; }
-  .card { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; background: var(--bg); }
-  .card .head { font-weight: 600; margin-bottom: 4px; }
-  .card .body { color: var(--sub); font-size: 14px; line-height: 1.75; }
-  .card.file { border-color: #aceebb; background: #f6fff8; }
-  .tag { display: inline-block; font-family: Consolas,monospace; font-size: 13px; color: var(--flow); background: var(--flow-bg); border-radius: 6px; padding: 0 8px; margin-bottom: 6px; }
-  .tag.file { color: var(--file); background: var(--file-bg); }
+/* 2 見つける */
+.chips{display:flex;flex-wrap:wrap;gap:.7rem;margin-bottom:1.2rem}
+.chips button{background:none;border:2px solid var(--w);color:var(--w);padding:.25rem 1.2rem;font-weight:700;border-radius:3rem;transition:background .15s,color .15s,scale .2s var(--spring)}
+.chips button:hover{scale:1.08}
+.chips button[aria-pressed=true]{background:var(--y);border-color:var(--y);color:var(--k)}
+.q{border:3px solid var(--w);padding:.9rem 1.4rem;font-weight:700;font-size:clamp(1.4rem,2.6vw,2.4rem);line-height:1.4;display:flex;align-items:center;min-height:2.4em}
+.q::before{content:"さがす";font-size:.9rem;font-weight:500;color:#c4c4c4;margin-right:1.2rem}
+.caret{width:3px;height:1.1em;background:var(--y);margin-left:.15em;animation:blink 1s steps(2) infinite}
+@keyframes blink{to{opacity:0}}
+.res{margin-top:1.6rem}
+.res li{padding:.85rem 1.4rem;border-top:1px solid #5a5a5a;font-weight:700;font-size:clamp(1rem,1.6vw,1.4rem);display:flex;gap:1rem;align-items:center;transition:opacity .4s,background .4s,color .4s,transform .4s var(--spring)}
+.res li:hover{transform:translateX(10px)}
+.res.has li{opacity:.28}
+.res.has li.hit{opacity:1;background:var(--y);color:var(--k);border-color:transparent;transform:scale(1.05);transform-origin:0 50%}
+.res em{margin-left:auto;font-style:normal;font-size:.85rem;opacity:0;transition:opacity .3s .2s}
+.res.has .hit em{opacity:1}
 
-  /* 心配と対策 */
-  .qa { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 16px 0; }
-  .qa .row { display: grid; grid-template-columns: 1fr 1.4fr; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .qa .q { padding: 12px 16px; background: var(--bg2); font-weight: 600; font-size: 15px; }
-  .qa .a { padding: 12px 16px; font-size: 15px; }
+/* 3 守る */
+.guard{height:22rem}
+.vault{position:absolute;right:0;top:4%;height:92%;aspect-ratio:3/4;background:var(--k);clip-path:polygon(0 0,76% 0,100% 18%,100% 100%,0 100%);transition:scale .3s var(--spring)}
+.pill{position:absolute;left:0;top:52%;border:0;background:var(--y);padding:.7rem 1.4rem;font-weight:700;font-size:clamp(1rem,1.5vw,1.3rem);border-radius:3rem;white-space:nowrap;transform:rotate(-3deg);transition:transform .3s var(--spring)}
+.pill:hover{transform:rotate(3deg) scale(1.08)}
+.stamp{position:absolute;right:5%;top:30%;color:var(--y);border:5px solid var(--y);padding:.2rem 1rem;font-weight:700;font-size:clamp(1.2rem,2.2vw,2rem);transform:rotate(-8deg);opacity:0}
+.guard.done .stamp{opacity:1}
+.guard.run .pill{animation:reject 1.7s var(--e) both}
+.guard.run .stamp{animation:stamp .5s var(--e) .65s both}
+.guard.run .vault{animation:bump .4s var(--e) .55s}
+@keyframes reject{0%{transform:rotate(-3deg)}34%{transform:translateX(62%)}44%{transform:translateX(48%) rotate(-7deg)}54%{transform:translateX(54%) rotate(5deg)}100%{transform:rotate(-3deg)}}
+@keyframes stamp{from{transform:scale(2.6) rotate(-8deg);opacity:0}to{opacity:1}}
+@keyframes bump{50%{translate:10px 0}}
 
-  .note { border: 1px solid #eed888; background: var(--warn-bg); border-radius: 10px; padding: 12px 16px; margin: 16px 0; font-size: 15px; }
-  .note b { color: var(--warn); }
+/* 4 戻す */
+.card{background:var(--w);padding:2rem 2.2rem;min-height:11rem;clip-path:polygon(0 0,88% 0,100% 22%,100% 100%,0 100%);transition:background .3s,color .3s}
+.card small{font:.9rem Consolas,monospace;display:block;margin-bottom:.8rem}
+.card p{font-weight:700;font-size:clamp(1.3rem,2.4vw,2.1rem);line-height:1.5}
+.card p.flip{animation:flip .35s var(--e)}
+@keyframes flip{from{opacity:0;translate:0 14px}}
+[data-v="3"] .card{background:#e6dfc0;color:var(--g)}
+.tl{position:relative;height:4px;background:var(--k);margin:3.6rem 1.6rem 0}
+.tl button{position:absolute;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;border:0;background:none;display:grid;place-items:center}
+.tl button::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--k);transition:scale .25s var(--spring)}
+.tl button:hover::before{scale:1.7}
+.tl button:nth-of-type(2){left:50%}.tl button:nth-of-type(3){left:100%}
+.tl button span{position:absolute;top:3.1rem;font:700 1rem/1 var(--num);white-space:nowrap}
+.knob{position:absolute;top:50%;left:0;width:44px;height:44px;margin:-22px;border-radius:50%;background:var(--w);border:7px solid var(--k);pointer-events:none;transition:left .55s var(--spring)}
+[data-v="2"] .knob{left:50%}[data-v="3"] .knob{left:100%}
+.undo{margin-top:4.8rem;min-height:3.2rem;font-weight:700;display:flex;align-items:center;gap:1rem}
+.undo button{background:var(--k);color:var(--y);border:0;font-weight:700;padding:.5rem 1.6rem;transition:scale .2s var(--spring)}
+.undo button:hover{scale:1.06}
 
-  /* くわしく（たたむ） */
-  details { border: 1px solid var(--line); border-radius: 10px; margin: 16px 0; background: var(--bg); }
-  details summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 15px; list-style: none; }
-  details summary::-webkit-details-marker { display: none; }
-  details summary::before { content: "＋"; color: var(--flow); margin-right: 8px; }
-  details[open] summary::before { content: "－"; }
-  details .inner { padding: 0 16px 16px; }
-  pre { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 13.5px; line-height: 1.65; margin: 8px 0; }
-  pre code { background: none; border: 0; padding: 0; }
-  .hl { color: var(--flow); }
+/* 大きな文字の面 */
+.big{padding:8rem 0 9rem;overflow:hidden}
+.big .glyph{font:700 clamp(9rem,34vw,32rem)/.85 var(--num);color:var(--y);white-space:nowrap;margin:0 0 2rem;max-width:none;translate:calc(var(--gx,0)*-5vw) 0;transition:translate .5s var(--e)}
+.glyph span{display:inline-block;transition:translate .3s var(--spring),rotate .3s var(--spring)}
+.glyph span:hover{translate:0 -6%;rotate:-4deg}
+.big p{font-size:clamp(1.05rem,1.5vw,1.35rem);font-weight:700;margin-top:1.8rem;max-width:30rem}
 
-  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 15px; }
-  th, td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; }
-  th { color: var(--sub); font-weight: 600; font-size: 13px; }
+/* 3つの特長 */
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:1.6rem;padding:8rem 0}
+.tile{background:var(--y);padding:2rem 2rem 2.4rem;min-height:21rem;transform:perspective(800px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .25s var(--e),background .2s,color .2s}
+.tile:hover{background:var(--k);color:var(--y)}
+.tile b{font:700 5rem/1 var(--num);display:block;transition:scale .3s var(--spring);transform-origin:0 50%}
+.tile:hover b{scale:1.25}
+.tile h3{font-size:2rem;margin:5rem 0 .6rem}
+.tile p{font-weight:700;line-height:1.8}
 
-  @media (max-width: 900px) {
-    .layout { grid-template-columns: 1fr; padding: 16px 12px 60px; gap: 12px; }
-    nav { position: static; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 8px; }
-    nav ol { display: grid; grid-template-columns: 1fr 1fr; }
-    section { padding: 22px 18px; }
-    .points { grid-template-columns: 1fr; }
-    .qa .row { grid-template-columns: 1fr; }
-    h1 { font-size: 24px; }
-    /* 図の文字が小さくなりすぎないように、横に動かして見る */
-    figure .canvas { overflow-x: auto; }
-    figure .canvas svg { width: 760px; max-width: none; }
-  }
+/* 最後 */
+.end{padding:9rem 0 10rem;text-align:center}
+.end p{font-weight:700;margin-top:1.8rem}
+.btn{background:var(--k);color:var(--y);border:0;font-weight:700;font-size:1.3rem;padding:1.1rem 2.8rem;margin-top:2.6rem;translate:var(--bx,0) var(--by,0);transition:translate .25s var(--e),scale .15s}
+.btn:active{scale:.94}
+footer{padding:1.4rem 0;font-size:.9rem}
+
+@media(max-width:860px){
+  #sub span{display:none}
+  .scene{grid-template-columns:minmax(0,1fr);gap:2.4rem;min-height:0;padding-block:4.5rem}
+  .memo code{display:none}.tiles{grid-template-columns:minmax(0,1fr);padding:5rem 0}.tile{min-height:0}.tile h3{margin-top:2.5rem}
+  .guard{height:16rem}}
+@media(prefers-reduced-motion:reduce){
+  *,::before,::after{animation:none!important;transition:none!important}
+  html{scroll-behavior:auto}}
+
+/* ---- ここから ai-memory のページで足した部品 ---- */
+[hidden]{display:none!important}
+h2{word-break:keep-all;overflow-wrap:anywhere}
+.copy .need{font-size:.95rem;font-weight:500;line-height:1.8;margin-top:1.2rem}
+.hero .lead{position:relative}
+section[id],header[id]{scroll-margin-top:0}
+#more,details{scroll-margin-top:5rem}
+.res.has li{opacity:.6}
+.res.has li.hit{transform:none}
+.tiles{padding-inline:4vw}
+.yel .chips button{border-color:var(--k);color:var(--k)}
+.yel .chips button[aria-pressed=true]{background:var(--k);border-color:var(--k);color:var(--y)}
+
+/* 札が進む長さは、押したときに画面の幅から決める */
+@keyframes reject{0%{transform:rotate(-3deg)}34%{transform:translateX(var(--go,62%))}44%{transform:translateX(calc(var(--go,62%) - 14%)) rotate(-7deg)}54%{transform:translateX(calc(var(--go,62%) - 8%)) rotate(5deg)}100%{transform:rotate(-3deg)}}
+
+/* 概要と中身 */
+.idx{background:var(--w);padding:.6rem 0}
+.idx li{padding:.9rem 1.5rem;transition:background .3s,color .3s}
+.idx li+li{border-top:1px solid #cfcab5}
+.idx .ln{display:flex;flex-wrap:wrap;gap:.1rem 1.2rem;align-items:baseline;line-height:1.6}
+.idx .ln b{font-size:clamp(1.05rem,1.5vw,1.35rem)}
+.idx .in{display:none;margin-top:.7rem;line-height:1.8}
+.idx .in code{font:.9rem Consolas,monospace;display:block;margin-bottom:.3rem}
+.idx li.open{background:var(--k);color:var(--w)}
+.idx li.open .ln b{color:var(--y)}
+.idx li.open .in{display:block;animation:flip .35s var(--e)}
+.said{margin-top:1.4rem;font-weight:700;line-height:1.8;min-height:3.6em}
+
+/* 版が4つになる線 */
+.tl button:nth-of-type(2){left:33.33%}.tl button:nth-of-type(3){left:66.66%}.tl button:nth-of-type(4){left:100%}
+[data-v="2"] .knob{left:33.33%}[data-v="3"] .knob{left:66.66%}[data-v="4"] .knob{left:100%}
+
+/* 同じ記憶につながる */
+.share{padding-block:7rem 2rem}
+.share .chips{margin:2.6rem 0 1.6rem}
+.share .chips button{border-color:var(--k);color:var(--k)}
+.share .chips button[aria-pressed=true]{background:var(--k);color:var(--y)}
+.flow{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:1.6rem;align-items:center}
+.flow>div{min-height:12rem;padding:1.6rem;display:grid;align-content:center;justify-items:center;text-align:center;gap:.5rem;line-height:1.6}
+.flow b{font-size:clamp(1.25rem,2.2vw,2rem);line-height:1.35}
+.flow .app{background:var(--k);color:var(--y)}
+.flow .mid{border:3px solid var(--k)}
+.flow .mem{background:var(--y);clip-path:polygon(0 0,86% 0,100% 20%,100% 100%,0 100%)}
+.flow .ar{font:700 2.6rem/1 var(--num)}
+.how{margin-top:1.8rem;font-weight:700;min-height:3.8em;max-width:46rem}
+
+/* できないこと・要るもの・くわしく */
+.limits{padding-block:7rem}
+.limits li{border-top:1px solid #5a5a5a;padding:1.3rem 0;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:.4rem 3rem;align-items:baseline}
+.limits ul{margin-top:3rem}
+.limits b{font-size:clamp(1.15rem,2vw,1.7rem);line-height:1.5}
+.sec{padding-block:7rem}
+.rows{margin:3rem 0 0}
+.rows>div{border-top:3px solid var(--k);padding:1.2rem 0;display:grid;grid-template-columns:minmax(0,22rem) minmax(0,1fr);gap:.4rem 3rem;align-items:baseline}
+.rows dt{font-weight:700;font-size:clamp(1.15rem,1.8vw,1.6rem);line-height:1.5}
+.rows dd{margin:0}
+.more{margin-top:3rem}
+.more details{border-top:3px solid var(--k)}
+.more details:last-child{border-bottom:3px solid var(--k)}
+.more summary{cursor:pointer;list-style:none;display:flex;gap:1rem;align-items:center;padding:1.3rem 0;font-weight:700;font-size:clamp(1.2rem,2.1vw,1.9rem);line-height:1.5}
+.more summary::-webkit-details-marker{display:none}
+.more summary::after{content:"＋";margin-left:auto}
+.more details[open] summary::after{content:"－"}
+.more summary:hover{background:var(--y)}
+.more .box{padding:0 0 2.4rem;max-width:62rem}
+.more .rows{margin-top:.6rem}
+.more .rows>div{border-top:1px solid #cfcab5;grid-template-columns:minmax(0,17rem) minmax(0,1fr);padding:.9rem 0}
+.more .rows dt{font-size:1.05rem}
+.more .rows code,.more p code{font:.95rem Consolas,monospace;overflow-wrap:anywhere}
+.more .rows dt code{display:block;font-weight:400;color:var(--g);font-size:.9rem}
+.more pre{background:var(--k);color:var(--w);padding:1.4rem 1.6rem;margin:1rem 0;overflow-x:auto;font:.95rem/1.8 Consolas,"MS Gothic",monospace}
+.more p{margin:.8rem 0}
+.end a.btn{display:inline-block;text-decoration:none}
+.end .txt{margin-top:1.6rem}
+
+@media(max-width:860px){
+  .flow{grid-template-columns:minmax(0,1fr);gap:.9rem}.flow>div{min-height:0}.flow .ar{justify-self:center;rotate:90deg}
+  .limits li,.rows>div,.more .rows>div{grid-template-columns:minmax(0,1fr)}
+  .share,.sec,.limits{padding-block:4.5rem}
+  .hero .sheet{translate:0 0}
+  .memo b{white-space:normal}
+  .memo{--sx:0!important}
+  .stamp{right:.6rem;font-size:1.2rem;padding:.2rem .8rem}
+  .pill{top:68%}}
+@media(max-width:360px){h1,h2{font-size:1.72rem}}
 </style>
 </head>
 <body>
-<div class="layout">
+<nav id="sub" aria-label="ページ内の移動"><b>ai-memory</b><span><a href="#s1">覚える</a><a href="#s2">読む</a><a href="#s3">見つける</a><a href="#s4">守る</a><a href="#s5">戻す</a><a href="#s6">つながる</a><a href="#more">くわしく</a></span><a class="cta" href="#need">使うには</a></nav>
 
-<nav aria-label="目次">
-  <p class="label">目次</p>
-  <ol>
-    <li><a href="#overview">ひとことで言うと</a></li>
-    <li><a href="#parts">全体の構成</a></li>
-    <li><a href="#read">思い出す流れ</a></li>
-    <li><a href="#save">覚える流れ</a></li>
-    <li><a href="#files">記憶の置き方</a></li>
-    <li><a href="#tools">AI が使う道具</a></li>
-    <li><a href="#safety">記憶を守るしくみ</a></li>
-    <li><a href="#dev">開発の守り</a></li>
-    <li><a href="#limits">今できないこと</a></li>
-  </ol>
-</nav>
+<header class="hero" id="hero">
+  <button class="sheet" type="button" tabindex="-1" aria-hidden="true" style="right:7%;top:14%;--sz:17vw;--r:9deg;--d:34;--t:6s"><i></i><i></i><i></i><i></i></button>
+  <button class="sheet" type="button" tabindex="-1" aria-hidden="true" style="right:26%;top:15%;--sz:11vw;--r:-11deg;--d:-20;--t:7.5s"><i></i><i></i><i></i><i></i></button>
+  <button class="sheet" type="button" tabindex="-1" aria-hidden="true" style="right:3%;top:47%;--sz:7vw;--r:-5deg;--d:52;--t:5s"><i></i><i></i><i></i><i></i></button>
+  <button class="sheet" type="button" tabindex="-1" aria-hidden="true" style="right:42%;top:13%;--sz:6vw;--r:15deg;--d:-36;--t:8s"><i></i><i></i><i></i><i></i></button>
+  <div class="wrap">
+    <p class="kicker">ai-memory</p>
+    <h1 data-split>AI の記憶を、<br>手元のファイルに。</h1>
+    <p class="lead">話したことを、自分の PC のファイルに残します。新しいチャットでも、別の AI に替えても、覚えています。</p>
+  </div>
+</header>
+
+<div class="mq" aria-hidden="true">
+  <div><span>プロフィール</span><span>好み・考え方</span><span>持ち物</span><span>知識・手順</span><span>プロジェクト・決定事項</span></div>
+  <div><span>プロフィール</span><span>好み・考え方</span><span>持ち物</span><span>知識・手順</span><span>プロジェクト・決定事項</span></div>
+  <div><span>プロフィール</span><span>好み・考え方</span><span>持ち物</span><span>知識・手順</span><span>プロジェクト・決定事項</span></div>
+</div>
 
 <main>
-
-<!-- 1 -->
-<section id="overview">
-  <h1>ai-memory のしくみ</h1>
-  <p class="lead">AI との会話で覚えておきたいことを PC のファイルに残し、新しいチャットでも使えるようにする道具。AI 用の「目次とメモ帳」を PC に置き、AI に引き方を教えたもの。</p>
-
-  <div class="points">
-    <div class="point"><span class="num">1</span><b>最初は目次だけ読む</b><span>全部の記憶を 1 件 1 行にまとめた目次を、会話の最初に読む。</span></div>
-    <div class="point"><span class="num">2</span><b>要るときだけ詳細を開く</b><span>目次を見て「これが要る」と思った記憶だけ、中身を読む。記憶が増えても会話が重くならない。</span></div>
-    <div class="point"><span class="num">3</span><b>覚えるのは AI が判断</b><span>型番や好みなど覚える価値のある話が出たら、AI が自分で保存して一言伝える。</span></div>
+<section class="scene" id="s1">
+  <div class="copy"><span class="no">01</span><h2>話すだけで、<br>覚える。</h2><p>型番、好み、決めたこと。覚える価値のある話は、AI が選んでファイルに残し、一言伝えます。</p><p class="try">吹き出しを押すと、ファイルになります</p></div>
+  <div class="stage">
+    <div class="memos">
+      <button type="button" class="memo" style="--sx:5%;--sy:0;--r:-5deg"><b>洗濯機は AB-1234</b><code>washing-machine.md</code></button>
+      <button type="button" class="memo" style="--sx:-4%;--sy:0;--r:4deg"><b>コーヒーは浅煎りが好き</b><code>coffee.md</code></button>
+      <button type="button" class="memo" style="--sx:6%;--sy:0;--r:-3deg"><b>旅行は6月にする</b><code>trip.md</code></button>
+      <button type="button" class="memo" style="--sx:-3%;--sy:0;--r:6deg"><b>「たろう」と呼んで</b><code>preferred-name.md</code></button>
+    </div>
+    <p class="count"><span id="saved" aria-live="polite">0件を保存しました</span><button type="button" class="txt" id="all">まとめて覚える</button><button type="button" class="txt" id="reset" hidden>最初に戻す</button></p>
   </div>
 </section>
 
-<!-- 2 -->
-<section id="parts">
-  <h2>全体の構成</h2>
-  <p class="lead">AI と記憶のファイルの間に、小さなプログラム（MCP サーバー）が入る。AI はファイルを直接いじらず、このプログラムに「探して」「読んで」「保存して」と頼む。</p>
-
-  <figure>
-  <div class="canvas">
-  <svg viewBox="0 0 860 504" role="img" aria-label="全体の構成図">
-    <defs>
-      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0969da"/></marker>
-      <marker id="arrg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker>
-    </defs>
-    <rect x="4" y="4" width="852" height="410" rx="12" fill="#f6f8fa" stroke="#d8dee4"/>
-    <text x="22" y="30" font-size="13" fill="#59636e">あなたの PC の中</text>
-
-    <!-- Ollama -->
-    <rect x="320" y="24" width="220" height="66" rx="10" fill="#fff" stroke="#d8dee4"/>
-    <text x="430" y="52" font-size="17" text-anchor="middle" font-weight="700">Ollama（任意）</text>
-    <text x="430" y="74" font-size="12" text-anchor="middle" fill="#59636e">言葉の意味を数値にする</text>
-    <line x1="430" y1="94" x2="430" y2="132" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
-    <text x="444" y="118" font-size="12" fill="#0969da">意味の近さを測る</text>
-
-    <g transform="translate(0,84)">
-    <!-- apps -->
-    <rect x="24" y="52" width="196" height="76" rx="10" fill="#fff" stroke="#d8dee4"/>
-    <text x="122" y="84" font-size="17" text-anchor="middle" font-weight="700">Claude Code</text>
-    <text x="122" y="108" font-size="13" text-anchor="middle" fill="#59636e">開発・普段のチャット</text>
-    <rect x="24" y="146" width="196" height="76" rx="10" fill="#fff" stroke="#d8dee4"/>
-    <text x="122" y="178" font-size="17" text-anchor="middle" font-weight="700">Claude Desktop</text>
-    <text x="122" y="202" font-size="13" text-anchor="middle" fill="#59636e">チャット</text>
-
-    <!-- server -->
-    <rect x="320" y="52" width="220" height="170" rx="10" fill="#fff" stroke="#0969da" stroke-width="1.5"/>
-    <text x="430" y="84" font-size="17" text-anchor="middle" font-weight="700" fill="#0969da">MCP サーバー</text>
-    <text x="430" y="104" font-size="12" text-anchor="middle" fill="#59636e">AI と記憶の間の窓口</text>
-    <rect x="338" y="118" width="184" height="40" rx="6" fill="#ddf4ff"/>
-    <text x="430" y="143" font-size="13" text-anchor="middle">9 つの道具 ＋ 使い方の指示</text>
-    <rect x="338" y="166" width="184" height="40" rx="6" fill="#f6f8fa"/>
-    <text x="430" y="191" font-size="13" text-anchor="middle">読み書き・検索・目次作り</text>
-
-    <!-- files -->
-    <rect x="636" y="52" width="200" height="170" rx="10" fill="#fff" stroke="#1a7f37" stroke-width="1.5"/>
-    <text x="736" y="84" font-size="17" text-anchor="middle" font-weight="700" fill="#1a7f37">記憶のファイル</text>
-    <text x="736" y="104" font-size="12" text-anchor="middle" fill="#59636e">ホームの .ai-memory フォルダ</text>
-    <rect x="654" y="118" width="164" height="32" rx="6" fill="#dafbe1"/>
-    <text x="736" y="139" font-size="13" text-anchor="middle">目次（index.md）</text>
-    <rect x="654" y="158" width="164" height="48" rx="6" fill="#f6f8fa"/>
-    <text x="736" y="178" font-size="13" text-anchor="middle">記憶 1 件 1 ファイル</text>
-    <text x="736" y="197" font-size="12" text-anchor="middle" fill="#59636e">分類ごとのフォルダ</text>
-
-    <!-- arrows -->
-    <line x1="224" y1="92" x2="316" y2="120" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
-    <line x1="224" y1="184" x2="316" y2="156" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
-    <line x1="544" y1="137" x2="632" y2="137" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
-    <text x="588" y="126" font-size="12" text-anchor="middle" fill="#0969da">読む・書く</text>
-
-    <!-- browser / web -->
-    <rect x="24" y="248" width="196" height="66" rx="10" fill="#fff" stroke="#d8dee4"/>
-    <text x="122" y="276" font-size="17" text-anchor="middle" font-weight="700">ブラウザ</text>
-    <text x="122" y="298" font-size="13" text-anchor="middle" fill="#59636e">自分で見て直す</text>
-    <rect x="320" y="248" width="220" height="66" rx="10" fill="#fff" stroke="#0969da" stroke-width="1.5"/>
-    <text x="430" y="276" font-size="17" text-anchor="middle" font-weight="700" fill="#0969da">見て直す画面（web）</text>
-    <text x="430" y="298" font-size="12" text-anchor="middle" fill="#59636e">127.0.0.1 だけ・合言葉付き</text>
-    <line x1="224" y1="281" x2="316" y2="281" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
-    <line x1="544" y1="270" x2="660" y2="228" stroke="#0969da" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
-    <text x="616" y="282" font-size="12" text-anchor="middle" fill="#0969da">store を通る</text>
-
-    <!-- non MCP -->
-    <rect x="636" y="358" width="200" height="54" rx="10" fill="#fff" stroke="#d8dee4"/>
-    <text x="736" y="382" font-size="15" text-anchor="middle" font-weight="700">ChatGPT など</text>
-    <text x="736" y="401" font-size="12" text-anchor="middle" fill="#59636e">この PC につなげない AI</text>
-    <line x1="760" y1="226" x2="760" y2="354" stroke="#8c959f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrg)"/>
-    <text x="772" y="300" font-size="12" fill="#59636e">目次を</text>
-    <text x="772" y="316" font-size="12" fill="#59636e">手で貼る</text>
-    </g>
-  </svg>
+<div class="band yel"><section class="scene" id="s2">
+  <div class="copy"><span class="no">02</span><h2>読むのは、<br>要る分だけ。</h2><p>会話の始めに読むのは、1件を1行にまとめた概要だけ。中身は、必要になった記憶だけ開きます。</p><p class="try">質問を選ぶと、要る記憶だけが開きます</p></div>
+  <div class="stage">
+    <div class="chips" id="asks" role="group" aria-label="質問">
+      <button type="button" data-i="0" data-a="AB-1234 の槽洗浄は…" aria-pressed="false">洗濯機の槽洗浄のやり方は？</button>
+      <button type="button" data-i="1" data-a="人の少ない所で、散歩はどうですか…" aria-pressed="false">週末どう過ごそう？</button>
+      <button type="button" data-i="2" data-a="浅煎りなら…" aria-pressed="false">どの豆を買おう？</button></div>
+    <ul class="idx" id="idx">
+      <li><p class="ln"><b>ドラム洗濯機</b><span>型番は AB-1234</span></p><div class="in"><code>possession/washing-machine.md</code>型番は AB-1234。2025年に購入。</div></li>
+      <li><p class="ln"><b>週末の過ごし方</b><span>人の少ない所でのんびりしたい</span></p><div class="in"><code>preference/weekend.md</code>散歩が好き。混む所は苦手。</div></li>
+      <li><p class="ln"><b>コーヒーの好み</b><span>浅煎りが好き</span></p><div class="in"><code>preference/coffee.md</code>浅煎りが好き。豆で買う。</div></li>
+      <li><p class="ln"><b>呼び名</b><span>「たろう」と呼ぶ</span></p></li>
+    </ul>
+    <p class="said" id="said" aria-live="polite">読んだのは、概要の4行だけ。</p>
   </div>
-  <figcaption>青い矢印は自動のやりとり。点線は人が手で行う使い方。Claude Code・Desktop・見て直す画面は、同じ記憶のフォルダを共有する。見て直す画面もファイルを直接書かず、MCP サーバーと同じ読み書きの部品（store）を通るので、同じ検査と履歴が効く。画面の検索も Ollama を使う。</figcaption>
-  </figure>
+</section></div>
 
-  <div class="cards">
-    <div class="card"><span class="tag">src/ai_memory/web.py</span><div class="head">見て直す画面（web）</div><div class="body">記憶の一覧・検索・中身をブラウザで見て、直す・アーカイブへ移す・前の版に戻すができるページ。変更の操作は合言葉と送り元の確認がないと受け付けない。自分の PC からだけ、起動のたびに変わる合言葉付きの URL で開く。</div></div>
-    <div class="card"><span class="tag">src/ai_memory/server.py</span><div class="head">窓口（server）</div><div class="body">AI に 9 つの道具と「使い方の指示」を渡し、頼まれた操作を倉庫番に回す。</div></div>
-    <div class="card"><span class="tag">src/ai_memory/store.py</span><div class="head">倉庫番（store）</div><div class="body">ファイルの読み書き、検索、目次の作り直し。AI との接続方法は知らない。</div></div>
-    <div class="card"><span class="tag">src/ai_memory/secrets.py</span><div class="head">検査係（secrets）</div><div class="body">保存する文字にカード番号やパスワードらしきものがないか調べ、種類だけを返す。倉庫番が保存の前に呼ぶ。</div></div>
-    <div class="card"><span class="tag">src/ai_memory/vectors.py</span><div class="head">近さ係（vectors）</div><div class="body">記憶のタイトル・要約・タグを Ollama に渡して数値にし、意味の近さを測る。Ollama がなくても、ほかの機能は動く。倉庫番からだけ呼ばれる。</div></div>
-    <div class="card"><span class="tag">src/ai_memory/history.py</span><div class="head">履歴係（history）</div><div class="body">記憶フォルダ専用の git で、変更のたびに記録を残し、前の版を取り出す。倉庫番からだけ呼ばれる。</div></div>
-    <div class="card file"><span class="tag file">%USERPROFILE%\.ai-memory\</span><div class="head">記憶のファイル</div><div class="body">記憶そのもの。メモ帳で開いても読める Markdown。</div></div>
+<div class="band"><section class="scene dark" id="s3">
+  <div class="copy"><span class="no">03</span><h2>言葉が違っても、<br>見つかる。</h2><p>「洗濯物」で探しても、「ドラム洗濯機」の記憶が出てきます。意味の近さで探すからです。</p><p class="try">言葉を選ぶと、探しはじめます</p><p class="need">意味で探すには、Ollama（PC の中で AI のモデルを動かす無料の道具）が要ります。なくても、同じ言葉が入った記憶は探せます。</p></div>
+  <div class="stage">
+    <div class="chips" id="words" role="group" aria-label="探す言葉"><button type="button" data-q="洗濯物" data-hit="1" data-s="0.56" aria-pressed="false">洗濯物</button><button type="button" data-q="休みの日" data-hit="0" data-s="0.63" aria-pressed="false">休みの日</button><button type="button" data-q="飲み物" data-hit="2" data-s="0.49" aria-pressed="false">飲み物</button></div>
+    <div class="q"><span id="typed" aria-live="polite"></span><i class="caret" aria-hidden="true"></i></div>
+    <ul class="res" id="res"><li>週末の過ごし方<em></em></li><li>ドラム洗濯機<em></em></li><li>コーヒーの好み<em></em></li><li>呼び名<em></em></li></ul>
   </div>
-  <p>窓口と倉庫番を分けたのは、記憶の扱い方を AI との接続方法から切り離すため。将来スマホ向けに別の窓口を足しても、倉庫番はそのまま使える。</p>
+</section></div>
+
+<section class="scene" id="s4">
+  <div class="copy"><span class="no">04</span><h2>秘密は、<br>覚えない。</h2><p>パスワード、カード番号、マイナンバー、口座番号、API キー（プログラム用の合言葉）。それらしい文字があれば、保存の前に断ります。</p><p class="try">黄色い札を押して、保存を試せます</p><p class="need">見逃すこともあります。秘密は、AI との会話にも書かないのが安全です。</p></div>
+  <div class="stage guard" id="guard"><div class="vault" aria-hidden="true"></div><button type="button" class="pill">パスワードは abcd1234</button><p class="stamp" id="stamp" aria-live="polite"></p></div>
 </section>
 
-<!-- 3 -->
-<section id="read">
-  <h2>思い出す流れ</h2>
-  <p class="lead">例：「洗濯機の槽洗浄ってどうやるの？」と聞いたとき。</p>
-
-  <ol class="steps">
-    <li><span class="n">1</span><span class="who">会話の最初</span>
-      <span class="title">AI が目次を読む</span>
-      <span class="desc">届くのは 1 件 1 行の目次だけ。中身（本文）はまだ読まない。</span>
-      <span class="say">- [possession/washing-machine] ドラム洗濯機：ドラム式洗濯機はメーカー AB-1234</span></li>
-    <li><span class="n">2</span><span class="who">あなた</span>
-      <span class="title">質問する</span>
-      <span class="say">「洗濯機の槽洗浄ってどうやるの？」</span></li>
-    <li><span class="n">3</span><span class="who">AI</span>
-      <span class="title">目次に「洗濯機」がある → その記憶だけ開く</span>
-      <span class="desc">型番や買った時期など、本文の詳細を読む。目次で見つからないときは検索する（言葉が違っても、意味の近い記憶が見つかる）。</span></li>
-    <li><span class="n">4</span><span class="who">AI</span>
-      <span class="title">その型番の使い方を調べる</span>
-      <span class="desc">Web 検索など、AI がもともと持つ力を使う。</span></li>
-    <li><span class="n">5</span><span class="who">AI</span>
-      <span class="title">型番を聞き返さずに答える</span>
-      <span class="say">「AB-1234 なら、槽洗浄コースで…」</span></li>
-  </ol>
-  <p>好みの記憶も同じ流れで使う。「週末の過ごし方を提案して」と聞かれたら、目次の「好み・考え方」から関係しそうなものを読み、それに合わせて提案する。</p>
-</section>
-
-<!-- 4 -->
-<section id="save">
-  <h2>覚える流れ</h2>
-  <p class="lead">保存するかどうかは AI が判断する。聞き返さずに保存し、保存したことだけを一言伝える。</p>
-
-  <ol class="steps">
-    <li><span class="n">1</span><span class="who">あなた</span>
-      <span class="title">会話の中で話す</span>
-      <span class="say">「うちの洗濯機は AB-1234 だよ」</span></li>
-    <li><span class="n">2</span><span class="who">AI</span>
-      <span class="title">覚える価値があるか判断する</span>
-      <span class="desc">持ち物の型番、はっきり言った好みや考え方、決めたことは保存する。パスワードやカード番号などは保存しない。</span></li>
-    <li><span class="n">3</span><span class="who">MCP サーバー</span>
-      <span class="title">秘密情報がないか調べ、ファイルに書き、目次を作り直す</span>
-      <span class="desc">前と違う情報（買い替えなど）なら、新しく作らず同じ記憶を上書きする。</span></li>
-    <li><span class="n">4</span><span class="who">AI</span>
-      <span class="title">一言だけ伝える</span>
-      <span class="say">「洗濯機の型番を記憶しました」</span></li>
-  </ol>
-  <div class="note"><b>記憶が 2 か所に分かれないように</b>：AI のアプリにもともと自動の記憶があるときは、どちらを使うかを決めておく。Claude Code なら、自動記憶を止め、CLAUDE.md に「記憶は ai-memory を使う」と書く。</div>
-</section>
-
-<!-- 5 -->
-<section id="files">
-  <h2>記憶の置き方</h2>
-  <p class="lead">記憶は 5 つの分類に分けて、1 件 1 ファイルで置く。</p>
-
-  <div class="cards">
-    <div class="card"><span class="tag">profile</span><div class="head">利用者自身のこと</div><div class="body">例：呼び名</div></div>
-    <div class="card"><span class="tag">preference</span><div class="head">好み・考え方</div><div class="body">例：コーヒーは浅煎りが好き</div></div>
-    <div class="card"><span class="tag">possession</span><div class="head">持ち物</div><div class="body">例：洗濯機の型番</div></div>
-    <div class="card"><span class="tag">knowledge</span><div class="head">わかったこと・手順</div><div class="body">例：家電の手入れの手順</div></div>
-    <div class="card"><span class="tag">project</span><div class="head">取り組み・決めたこと</div><div class="body">例：開発中のツールの方針</div></div>
+<div class="band yel"><section class="scene" id="s5">
+  <div class="copy"><span class="no">05</span><h2>間違えても、<br>戻せる。</h2><p>保存のたびに履歴が残ります。上書きしても消しても、前の版に戻せます。</p><p class="try">版3 を押して、間違いを戻せます</p><p class="need">履歴を残すには、Git（ファイルの変更の履歴を残す道具）が要ります。</p></div>
+  <div class="stage" id="hist" data-v="1">
+    <div class="card"><small>washing-machine.md</small><p id="ver" aria-live="polite">洗濯機はドラム式</p></div>
+    <div class="tl"><button type="button" data-v="1"><span>版1</span></button><button type="button" data-v="2"><span>版2</span></button><button type="button" data-v="3"><span>版3</span></button><button type="button" data-v="4" hidden><span>版4</span></button><i class="knob" aria-hidden="true"></i></div>
+    <p class="undo" id="undo" aria-live="polite"></p>
   </div>
+</section></div>
 
-  <details>
-    <summary>記憶 1 件のファイルの中身を見る</summary>
-    <div class="inner">
-      <p>「---」で囲んだ部分が見出し情報、その下が本文。目次に載るのは <b>summary（1 行の要約）</b> だけ。</p>
+<section class="big band dark" id="big"><div class="wrap">
+  <p class="glyph" aria-hidden="true"><span>.</span><span>m</span><span>d</span></p>
+  <h2>中身は、<br>ただのテキスト。</h2>
+  <p>記憶は Markdown（メモ帳で読める、ただの文字のファイル）です。自分の手でも直せます。</p>
+</div></section>
+
+<section class="wrap share" id="s6">
+  <span class="no">06</span><h2>AI を替えても、<br>同じ記憶。</h2>
+  <div class="chips" id="apps" role="group" aria-label="使うもの">
+    <button type="button" data-m="ai-memory" data-n="読み書きの窓口" data-t="⇄" data-h="Claude Code が ai-memory に頼み、記憶を読み書きします。" aria-pressed="true">Claude Code</button>
+    <button type="button" data-m="ai-memory" data-n="読み書きの窓口" data-t="⇄" data-h="Claude Desktop も同じファイルを使います。Claude Code と同時に使っても、1つずつ順に書き込みます。" aria-pressed="false">Claude Desktop</button>
+    <button type="button" data-m="ai-memory" data-n="読み書きの窓口" data-t="⇄" data-h="ブラウザの画面では、自分の目で記憶を見て、直せます。この PC からしか開けません。" aria-pressed="false">ブラウザの画面</button>
+    <button type="button" data-m="自分で貼る" data-n="コピーして会話へ" data-t="←" data-h="この PC につなげない AI には、概要のファイルをコピーして会話に貼ります。AI から記憶へは書き込めません。" aria-pressed="false">Web 版の AI</button></div>
+  <div class="flow">
+    <div class="app"><b id="fapp">Claude Code</b></div><span class="ar" aria-hidden="true">⇄</span>
+    <div class="mid"><b id="fmid">ai-memory</b><span id="fnote">読み書きの窓口</span></div><span class="ar" aria-hidden="true">⇄</span>
+    <div class="mem"><b>記憶のファイル</b><span>PC の中の .ai-memory フォルダ</span></div>
+  </div>
+  <p class="how" id="how" aria-live="polite">Claude Code が ai-memory に頼み、記憶を読み書きします。</p>
+</section>
+
+<section class="wrap tiles">
+  <div class="tile"><b>07</b><h3>つながる</h3><p>取扱説明書の記憶から、持ち物の記憶へ。関係する記憶をたどれます。</p></div>
+  <div class="tile"><b>08</b><h3>片づく</h3><p>よく似た記憶が増えたら、まとめる候補を出します（Ollama が要ります）。</p></div>
+  <div class="tile"><b>09</b><h3>見わたせる</h3><p>ブラウザで一覧を見て、その場で直せます。</p></div>
+</section>
+
+<div class="band"><section class="wrap limits dark" id="limits">
+  <h2>できないことも、<br>先に。</h2>
+  <ul>
+    <li><b>記憶は暗号化されません</b><span>そのまま読める文字で保存します。PC を使えるほかの人や、ほかのプログラムからも読めます。</span></li>
+    <li><b>読んだ記憶は、AI のサービスに送られます</b><span>ai-memory 自体は PC の外に通信しません。ただし、AI が読んだ記憶は、会話の一部として送られます。</span></li>
+    <li><b>消しても、中身は PC に残ります</b><span>一覧から外して、別のフォルダに移します。完全に消す機能はありません。</span></li>
+    <li><b>会話の全文は残しません</b><span>残すのは、AI が選んだことと、自分で頼んだり書いたりしたことだけです。</span></li>
+    <li><b>スマホや Web 版の AI からは、直接使えません</b><span>この PC の中だけで動くためです。概要を貼って使います。</span></li>
+    <li><b>同期もバックアップもしません</b><span>履歴も同じ PC の中にあります。ドライブが壊れたときに備えるなら、記憶のフォルダの写しを、別のドライブに自分で作ります。</span></li>
+  </ul>
+</section></div>
+
+<section class="wrap sec" id="need">
+  <h2>使うのに<br>要るもの。</h2>
+  <dl class="rows">
+    <div><dt>Windows</dt><dd>Windows 11 で確認しています。Mac と Linux は未確認です。</dd></div>
+    <div><dt>Claude Code か<br>Claude Desktop</dt><dd>どちらか片方で使えます。両方に入れても、記憶は同じ場所にたまります。</dd></div>
+    <div><dt>Git</dt><dd>前の版に戻すときに要ります。Claude Code に入れるときは必ず要ります。</dd></div>
+    <div><dt>uv</dt><dd>必要な部品を用意する道具です。Claude Code に入れるときと、ブラウザの画面を開くときに要ります。</dd></div>
+    <div><dt>Ollama</dt><dd>なくても使えます。意味の近さで探すときと、まとめる候補を出すときに要ります。</dd></div>
+  </dl>
+</section>
+
+<section class="wrap sec" id="more" style="padding-top:0">
+  <h2>くわしく。</h2>
+  <div class="more">
+    <details><summary>記憶のファイルの中身</summary><div class="box">
+      <p>記憶は1件が1ファイル。5つの分類のフォルダに分けて置きます。「---」で囲んだ部分が見出しの情報、その下が本文です。概要に載るのは、おもに summary（1行の要約）です。</p>
 <pre><code>---
-id: possession/washing-machine   <span class="hl">← 分類/名前（ファイルの場所と同じ）</span>
+id: possession/washing-machine
 title: ドラム洗濯機
-summary: ドラム式洗濯機はメーカー AB-1234   <span class="hl">← 目次に載る 1 行</span>
-tags: [家電, 洗濯機]
+summary: 型番は AB-1234
+tags:
+- 家電
+- 洗濯機
 created: '2026-12-21'
 updated: '2026-12-21'
 ---
-本文（詳細）。型番、買った時期、気づいたことなど。</code></pre>
-    </div>
-  </details>
-  <details>
-    <summary>目次（index.md）の中身を見る</summary>
-    <div class="inner">
-      <p>保存や削除のたびに、全部のファイルから自動で作り直す。手では編集しない。</p>
-<pre><code># 記憶の概要
+型番は AB-1234。2025年に購入。</code></pre>
+      <dl class="rows">
+        <div><dt>プロフィール<code>profile</code></dt><dd>呼び名など、自分のこと</dd></div>
+        <div><dt>好み・考え方<code>preference</code></dt><dd>コーヒーは浅煎りが好き、など</dd></div>
+        <div><dt>持ち物<code>possession</code></dt><dd>洗濯機の型番など</dd></div>
+        <div><dt>知識・手順<code>knowledge</code></dt><dd>家電の手入れの手順など</dd></div>
+        <div><dt>プロジェクト・決定事項<code>project</code></dt><dd>決めたこと、進めていることの方針など</dd></div>
+      </dl>
+      <p>全部の記憶を1行ずつ並べた概要は <code>index.md</code>。保存や削除のたびに自動で作り直すので、手では直しません。</p>
+    </div></details>
 
-## プロフィール（profile）
-- [profile/preferred-name] 呼び名：「たろう」と呼ぶ（呼び方）
+    <details><summary>AI が使う9つの道具</summary><div class="box">
+      <p>AI はファイルを直接さわりません。MCP（AI に道具を足すための共通の決まり）でつないだ、次の9つの道具で頼みます。</p>
+      <dl class="rows">
+        <div><dt>概要を読む<code>memory_overview</code></dt><dd>全部の記憶の1行の要約を返す。</dd></div>
+        <div><dt>探す<code>memory_search</code></dt><dd>同じ言葉が入った記憶と、意味の近い記憶を返す。本文は返さない。</dd></div>
+        <div><dt>1件を読む<code>memory_read</code></dt><dd>本文と、つながっている記憶を返す。</dd></div>
+        <div><dt>保存する<code>memory_save</code></dt><dd>新しく作る。同じ名前の記憶があれば上書きする。</dd></div>
+        <div><dt>消す<code>memory_delete</code></dt><dd>一覧から外し、<code>_archive</code> フォルダに移す。</dd></div>
+        <div><dt>履歴を見る<code>memory_history</code></dt><dd>版の番号、日時、操作を新しい順に返す。</dd></div>
+        <div><dt>前の版に戻す<code>memory_restore</code></dt><dd>選んだ版の中身に戻す。戻したことも履歴に残る。</dd></div>
+        <div><dt>まとめる候補を見る<code>memory_tidy_candidates</code></dt><dd>意味がとても近い記憶の組を返す。</dd></div>
+        <div><dt>候補から外す<code>memory_tidy_dismiss</code></dt><dd>別の内容だった組を、次から出さない。</dd></div>
+      </dl>
+    </div></details>
 
-## 持ち物（possession）
-- [possession/washing-machine] ドラム洗濯機：ドラム式洗濯機はメーカー AB-1234（家電, 洗濯機）</code></pre>
-    </div>
-  </details>
-  <p style="color:var(--sub);font-size:14px">この資料の名前と型番は架空のもの。</p>
-</section>
+    <details><summary>記憶を守るしくみ</summary><div class="box">
+      <dl class="rows">
+        <div><dt>2つの AI が同時に書いたとき</dt><dd>操作を1つずつ順に行う。2つのプログラムから300回ずつ保存と削除をして、取りこぼしがないことを試験で確かめた。</dd></div>
+        <div><dt>書いている途中で止まったとき</dt><dd>一時ファイルに書き終えてから、本物と入れ替える。</dd></div>
+        <div><dt>手で書いた中身を上書きするとき</dt><dd>上書きの前に、手書きの中身を履歴に残す。残せなければ <code>_archive</code> に写しを置く。写しも置けなければ、上書きを断る。</dd></div>
+        <div><dt>読めないファイルがあるとき</dt><dd>そのファイルだけ飛ばして動き、概要の最後に理由を出す。</dd></div>
+        <div><dt>おかしな名前を渡されたとき</dt><dd>名前は「分類/半角の英小文字・数字・ハイフン」だけを受け付け、記憶のフォルダの外は読み書きしない。</dd></div>
+        <div><dt>履歴の置き場所</dt><dd>記憶のフォルダの中にある、専用の Git。PC の外には送らない。</dd></div>
+      </dl>
+    </div></details>
 
-<!-- 6 -->
-<section id="tools">
-  <h2>AI が使う道具</h2>
-  <p class="lead">AI が記憶を扱う手段はこの 9 つだけ。</p>
-  <div class="cards">
-    <div class="card"><span class="tag">memory_overview</span><div class="head">目次を読む</div><div class="body">全記憶の 1 行要約が返る。</div></div>
-    <div class="card"><span class="tag">memory_search</span><div class="head">探す</div><div class="body">言葉が含まれるもの（キーワード）と、意味の近いものを合わせて返す。どちらで当たったかが付く。要約だけで、本文は返さない。</div></div>
-    <div class="card"><span class="tag">memory_read</span><div class="head">1 件の詳細を読む</div><div class="body">本文を含む全部が返る。つながっている記憶や URL と、この記憶をつないでいる記憶も返る。</div></div>
-    <div class="card"><span class="tag">memory_save</span><div class="head">保存する</div><div class="body">同じ id なら上書きになる。links で関係する記憶や URL とつなげる（調べた説明書を持ち物とつなぐなど）。</div></div>
-    <div class="card"><span class="tag">memory_delete</span><div class="head">消す</div><div class="body">実際は _archive フォルダに移すだけ。</div></div>
-    <div class="card"><span class="tag">memory_history</span><div class="head">変更の一覧を見る</div><div class="body">版の番号、日時、操作（保存・削除・元に戻す）が新しい順に返る。消した記憶も引ける。</div></div>
-    <div class="card"><span class="tag">memory_restore</span><div class="head">前の版に戻す</div><div class="body">版の番号を指定して戻す。戻したこと自体も履歴に残る。今と同じ内容の版なら何もしない。</div></div>
-    <div class="card"><span class="tag">memory_tidy_candidates</span><div class="head">重複の候補を見る</div><div class="body">意味がとても近い記憶の組が返る。同じ内容なら AI が 1 件にまとめ、一言伝える。概要の末尾にも組の数が出る。</div></div>
-    <div class="card"><span class="tag">memory_tidy_dismiss</span><div class="head">候補から外す</div><div class="body">同じ内容ではない組を外し、以後は出さない。</div></div>
+    <details><summary>プログラムの部品</summary><div class="box">
+      <p>窓口と、ファイルを扱う部分を分けています。どの入口から使っても、ファイルを読み書きするのは store だけです。</p>
+      <dl class="rows">
+        <div><dt>AI の窓口<code>src/ai_memory/server.py</code></dt><dd>AI に道具と使い方を渡し、頼まれたことを store に回す。</dd></div>
+        <div><dt>ブラウザの画面<code>src/ai_memory/web.py</code></dt><dd>記憶を見て直すページを出す。起動のたびに変わる合言葉付きの URL で、この PC からだけ開ける。</dd></div>
+        <div><dt>ファイルの読み書き<code>src/ai_memory/store.py</code></dt><dd>保存、検索、概要づくりを受け持つ。</dd></div>
+        <div><dt>秘密の検査<code>src/ai_memory/secrets.py</code></dt><dd>保存の前に文字を調べ、見つけた種類だけを返す。値は返さない。</dd></div>
+        <div><dt>意味の近さ<code>src/ai_memory/vectors.py</code></dt><dd>PC の中の Ollama に頼んで、意味の近さを測る。</dd></div>
+        <div><dt>履歴<code>src/ai_memory/history.py</code></dt><dd>記憶のフォルダ専用の Git に、変更を記録する。</dd></div>
+      </dl>
+    </div></details>
   </div>
-  <p>意味の近さは、PC の Ollama で動かす埋め込みモデル（bge-m3）で測る。「洗濯物」で洗濯機の記憶、「休みの日」で週末の好みの記憶が見つかる。Ollama が止まっているときは、言葉が含まれるかだけで探す。カタカナの外来語と漢字の言葉（「ランドリー」と「洗濯」）を結びつけるのは苦手なので、見つからないときは AI が言い換えて探し直す。</p>
 </section>
 
-<!-- 7 -->
-<section id="safety">
-  <h2>記憶を守るしくみ</h2>
-  <p class="lead">起きうる心配ごとと、その対策。</p>
-  <div class="qa">
-    <div class="row"><div class="q">Claude Code と Desktop が同時に書いて、記憶が壊れる</div><div class="a">操作を 1 つずつ順番に行う。2 つのプロセスから 300 回ずつ保存・削除しても、エラーも取りこぼしもないことを試験で確認した。</div></div>
-    <div class="row"><div class="q">書いている途中で止まり、ファイルが半分になる</div><div class="a">一時ファイルに書き終えてから、本物と入れ替える。</div></div>
-    <div class="row"><div class="q">間違って消してしまう</div><div class="a">消すときは _archive フォルダに移すだけ。ファイルは残る。消した記憶も、履歴から元に戻せる。</div></div>
-    <div class="row"><div class="q">間違って上書きしてしまう</div><div class="a">保存・削除・元に戻すのたびに、記憶フォルダ専用の git（PC の外に送らない）に記録する。memory_restore で前の版に戻せる。メモ帳などで手で書き換えた中身も、上書きの前に記録する。</div></div>
-    <div class="row"><div class="q">手で編集したファイルが壊れていて、全体が止まる</div><div class="a">読めないファイルは飛ばして動き続け、目次の最後に理由と一緒に出す。</div></div>
-    <div class="row"><div class="q">おかしな id で、フォルダの外を読み書きされる</div><div class="a">id は「分類/半角英小文字・数字・ハイフン」だけ受け付け、フォルダの外を指していないかも確かめる。</div></div>
-    <div class="row"><div class="q">AI が判断を誤って、パスワードやカード番号を保存してしまう</div><div class="a">保存の前にプログラムが調べ、カード番号・マイナンバー・パスワード・API キー・口座番号らしきものがあれば断る。断るときも種類だけを返し、値は返さない。手で置いたファイルは調べない。</div></div>
-    <div class="row"><div class="q">個人情報が外に出る</div><div class="a">このプログラムは PC の外に通信しない。記憶のフォルダもコードとは別の場所にある。ただし、<b>AI が読んだ概要や記憶は、会話の一部としてその AI のサービスに送られる</b>。</div></div>
-  </div>
-  <div class="note"><b>注意</b>：履歴は同じドライブの中にあるだけで、別のドライブやクラウドへの写しはない。ドライブ自体が壊れたときは守れない。記憶は暗号化されず、そのまま読める文字で保存される。git が使えないときも保存はでき、AI からの操作では結果に「履歴を残せなかった」と出る（画面からの操作では出ない）。</div>
-  <details>
-    <summary>履歴の記録のされ方を見る</summary>
-    <div class="inner">
-      <p>記憶フォルダの中に、コードとは別の git がある。リモートは設定しない。最初の操作のときに自動で作られ、それまでの中身が最初の記録になる。手で置いたり書き換えたりしたファイルは、次の操作の記録に一緒に入る。その前に同じ記憶を上書き・削除・元に戻すときは、手書きの中身を先に記録する。上書きの前に記録できなければ、_archive フォルダに写しを残す。</p>
-<pre><code>save possession/washing-machine       <span class="hl">← 操作と id</span>
-delete possession/washing-machine
-restore possession/washing-machine v1 <span class="hl">← 版 1 の内容に戻した</span></code></pre>
-      <p><code>.lock</code>、<code>.vectors.json</code>、目次（index.md）は毎回作り直せるので記録しない（記憶フォルダの <code>.gitignore</code>）。整理の候補から外した組の記録（<code>.tidy-dismissed.json</code>）は作り直せない判断なので、次の保存のときに一緒に記録する。PC 全体の git の設定（.gitconfig、全体の gitignore と attributes など）は読まないので、記憶のファイルが全体の設定のせいで記録から外れることはない。</p>
-    </div>
-  </details>
-</section>
-
-<!-- 8 -->
-<section id="dev">
-  <h2>開発の守り</h2>
-  <p class="lead">コードを変えたとき、壊れていないかは機械が確かめる。<code>sh .githooks/install</code> で有効にしておくと、コミットの前に次のチェックが自動で走り、1 つでも失敗したらコミットが止まる。</p>
-  <figure>
-  <div class="canvas">
-  <svg viewBox="0 0 860 110" role="img" aria-label="コミット前の自動チェック">
-    <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0969da"/></marker></defs>
-    <g font-size="13" text-anchor="middle">
-      <rect x="4" y="20" width="120" height="66" rx="10" fill="#f6f8fa" stroke="#d8dee4"/><text x="64" y="58" font-weight="700" fill="#1f2328">コミットする</text>
-      <rect x="150" y="20" width="120" height="66" rx="10" fill="#fff" stroke="#d8dee4"/><text x="210" y="48" font-weight="700" fill="#1f2328">個人情報の検査</text><text x="210" y="70" fill="#59636e">名前・アドレス</text>
-      <rect x="296" y="20" width="120" height="66" rx="10" fill="#fff" stroke="#d8dee4"/><text x="356" y="48" font-weight="700" fill="#1f2328">ruff</text><text x="356" y="70" fill="#59636e">危険な書き方</text>
-      <rect x="442" y="20" width="120" height="66" rx="10" fill="#fff" stroke="#d8dee4"/><text x="502" y="48" font-weight="700" fill="#1f2328">mypy</text><text x="502" y="70" fill="#59636e">型の食い違い</text>
-      <rect x="588" y="20" width="120" height="66" rx="10" fill="#fff" stroke="#d8dee4"/><text x="648" y="48" font-weight="700" fill="#1f2328">pytest</text><text x="648" y="70" fill="#59636e">テスト</text>
-      <rect x="734" y="20" width="120" height="66" rx="10" fill="#dafbe1" stroke="#1a7f37"/><text x="794" y="58" font-weight="700" fill="#1a7f37">保存される</text>
-    </g>
-    <g stroke="#0969da" stroke-width="2.5">
-      <line x1="126" y1="53" x2="146" y2="53" marker-end="url(#a4)"/>
-      <line x1="272" y1="53" x2="292" y2="53" marker-end="url(#a4)"/>
-      <line x1="418" y1="53" x2="438" y2="53" marker-end="url(#a4)"/>
-      <line x1="564" y1="53" x2="584" y2="53" marker-end="url(#a4)"/>
-      <line x1="710" y1="53" x2="730" y2="53" marker-end="url(#a4)"/>
-    </g>
-  </svg>
-  </div>
-  <figcaption>記憶の書き込み部分（store.py）を変えたときだけ、時間のかかる同時書き込みテストも流す。</figcaption>
-  </figure>
-  <p>送信（push）の前にも、これから送るコミットに個人情報がないかを調べる。</p>
-</section>
-
-<!-- 9 -->
-<section id="limits">
-  <h2>今できないこと</h2>
-  <table>
-    <tr><th>できないこと</th><th>理由</th><th>広げるなら</th></tr>
-    <tr><td>スマホや Web 版の ChatGPT から直接使う</td><td>サーバーが PC の中だけで動いている</td><td>サーバーをネット上に置き、ログインの仕組みを付ける（作る量と情報漏れの危険が大きく増える）</td></tr>
-    <tr><td>ドライブが壊れても記憶を守る</td><td>履歴は同じドライブの中にしかない</td><td>記憶フォルダの写しを、別のドライブに自分で作る</td></tr>
-  </table>
-</section>
-
+<section class="end band yel" id="end"><div class="wrap">
+  <h2>次の会話でも、<br>覚えている。</h2>
+  <p>Windows 用。MIT ライセンス。入れ方は、GitHub の説明書にあります。</p>
+  <a class="btn" id="go" href="https://github.com/rei2452/ai-memory">入れ方を見る</a>
+  <p><a class="txt" href="#hero">最初から見る</a></p>
+</div></section>
 </main>
-</div>
+<footer><div class="wrap">押して動く所は、働きを説明するための見本です。実際の画面とは違います。名前と型番は架空のものです。</div></footer>
 
 <script>
-  // 目次のうち、いま読んでいる節を強調する
-  const links = [...document.querySelectorAll("nav a")];
-  const byId = Object.fromEntries(links.map(a => [a.getAttribute("href").slice(1), a]));
-  const observer = new IntersectionObserver(entries => {
-    for (const e of entries) {
-      if (e.isIntersecting) {
-        links.forEach(a => a.classList.remove("active"));
-        byId[e.target.id]?.classList.add("active");
-      }
-    }
-  }, { rootMargin: "-30% 0px -60% 0px" });
-  document.querySelectorAll("section[id]").forEach(s => observer.observe(s));
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const R=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 見出しを1文字ずつに分ける（開いたときに順に現れ、載せると跳ねる）
+$$('[data-split]').forEach(h=>{let n=0;h.setAttribute('aria-label',h.textContent);
+  [...h.childNodes].forEach(c=>{if(c.nodeType!==3)return;const f=document.createDocumentFragment();
+    [...c.textContent].forEach(ch=>{if(!ch.trim()){f.append(ch);return}
+      const s=document.createElement('span');s.className='ch';s.setAttribute('aria-hidden','true');s.style.setProperty('--n',n++);s.textContent=ch;f.append(s)});
+    c.replaceWith(f)})});
+
+// 1つだけ選ぶボタンの並び
+const pick=(box,run)=>{const bs=[...$(box).children];bs.forEach(b=>b.addEventListener('click',()=>{bs.forEach(x=>x.setAttribute('aria-pressed',x===b));run(b)}))};
+
+// 1 覚える：吹き出しを押すとファイルになる
+const memos=$$('.memo');
+function count(){const n=memos.filter(m=>m.classList.contains('saved')).length;
+  $('#saved').textContent=n===memos.length?n+'件すべてを保存しました':n+'件を保存しました';
+  $('#all').hidden=n===memos.length;$('#reset').hidden=n===0}
+const save=m=>{m.classList.add('saved');m.setAttribute('aria-pressed','true');count()};
+memos.forEach(m=>{m.setAttribute('aria-pressed','false');m.addEventListener('click',()=>save(m))});
+let later=[];
+$('#all').addEventListener('click',()=>{later.forEach(clearTimeout);
+  later=memos.filter(m=>!m.classList.contains('saved')).map((m,i)=>setTimeout(()=>save(m),R?0:i*160));
+  later.push(setTimeout(()=>$('#reset').focus(),R?0:700))});
+$('#reset').addEventListener('click',()=>{later.forEach(clearTimeout);memos.forEach(m=>{m.classList.remove('saved');m.setAttribute('aria-pressed','false')});count();$('#all').focus()});
+
+// 2 読む：質問に要る記憶だけが開く
+const lines=[...$('#idx').children];
+pick('#asks',b=>{lines.forEach((l,i)=>l.classList.toggle('open',i==b.dataset.i));
+  $('#said').textContent='読んだのは、概要の4行と、中身1件。AI の答え：「'+b.dataset.a+'」'});
+
+// 3 見つける：言葉を選ぶと1文字ずつ入り、近い記憶が光る（数字は実際に測った意味の近さ）
+const typed=$('#typed'),res=$('#res'),rows=[...res.children];let timer,wait;
+pick('#words',b=>{clearInterval(timer);clearTimeout(wait);res.classList.remove('has');rows.forEach(r=>r.classList.remove('hit'));
+  const w=b.dataset.q,done=()=>{typed.textContent=w;const r=rows[b.dataset.hit];r.querySelector('em').textContent='意味の近さ '+b.dataset.s;r.classList.add('hit');res.classList.add('has')};
+  if(R){done();return}
+  let i=0;typed.textContent='';timer=setInterval(()=>{typed.textContent=w.slice(0,++i);if(i>=w.length){clearInterval(timer);wait=setTimeout(done,220)}},110)});
+
+// 4 守る：札を押すと、はね返される
+const guard=$('#guard'),pill=$('.pill');
+pill.addEventListener('click',()=>{const w=pill.offsetWidth;
+  guard.style.setProperty('--go',Math.min(Math.max(w*.62,$('.vault').offsetLeft-w+40),guard.offsetWidth-w)+'px');
+  guard.classList.remove('run');void guard.offsetWidth;$('#stamp').textContent='保存しません';guard.classList.add('run','done')});
+
+// 5 戻す：版の点を押すと中身が変わる。戻すと、その中身が新しい版になる
+const hist=$('#hist'),ver=$('#ver'),undo=$('#undo'),v4=$('.tl button[data-v="4"]');
+// \u2060 は、型番の途中で折り返さないための見えない文字
+const V={1:'洗濯機はドラム式',2:'洗濯機はドラム式。型番は AB-\u20601234',3:'洗濯機は縦型（まちがい）',4:'洗濯機はドラム式。型番は AB-\u20601234'};
+function show(v){hist.dataset.v=v;ver.textContent=V[v];ver.classList.remove('flip');void ver.offsetWidth;ver.classList.add('flip');
+  $$('.tl button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==v));
+  undo.replaceChildren();
+  if(v==3&&v4.hidden){const b=document.createElement('button');b.type='button';b.textContent='版2 に戻す';b.onclick=()=>{v4.hidden=false;show(4);v4.focus()};undo.append(b)}
+  else if(v==4)undo.textContent='版2 の中身に戻しました。戻したことも、版4 として残ります。'}
+$$('.tl button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.v)));
+show(1);
+
+// 6 つながる：使うものを選ぶと、記憶までの道が変わる
+pick('#apps',b=>{$('#fapp').textContent=b.textContent;$('#fmid').textContent=b.dataset.m;$('#fnote').textContent=b.dataset.n;
+  $$('.flow .ar').forEach(a=>a.textContent=b.dataset.t);$('#how').textContent=b.dataset.h});
+
+if(!R){
+  // 冒頭：ポインターに合わせて紙が動く。押すと回る
+  const hero=$('#hero');
+  hero.addEventListener('pointermove',e=>{hero.style.setProperty('--mx',(e.clientX/innerWidth-.5).toFixed(3));hero.style.setProperty('--my',(e.clientY/innerHeight-.5).toFixed(3))});
+  $$('.sheet').forEach(s=>{s.addEventListener('click',()=>{s.classList.remove('spin');void s.offsetWidth;s.classList.add('spin')});
+    s.addEventListener('animationend',e=>{if(e.animationName==='spin')s.classList.remove('spin')})});
+  // 大きな文字：ポインターの左右に合わせて動く
+  const big=$('#big');
+  big.addEventListener('pointermove',e=>big.style.setProperty('--gx',(e.clientX/innerWidth-.5).toFixed(3)));
+}
 </script>
 </body>
 </html>
