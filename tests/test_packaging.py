@@ -57,6 +57,13 @@ def test_both_use_the_same_default_folder() -> None:
     assert "AI_MEMORY_DIR" not in server["env"]
 
 
+def test_plugin_keeps_python_in_its_own_folder() -> None:
+    """既定の置き場所（AppData）だと、デスクトップアプリの中では Python を用意できない。"""
+    env = _json(".claude-plugin/plugin.json")["mcpServers"]["ai-memory"]["env"]
+    assert env["UV_PYTHON_INSTALL_DIR"] == "${CLAUDE_PLUGIN_DATA}/python"
+    assert env["UV_PROJECT_ENVIRONMENT"] == "${CLAUDE_PLUGIN_DATA}/venv"
+
+
 def test_bundle_has_only_committed_files(repo: Repo) -> None:
     names = [
         "main.py", "packaging/mcpb/manifest.json", "src/ai_memory/store.py",
